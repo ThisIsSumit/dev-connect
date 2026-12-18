@@ -34,7 +34,7 @@ All features are mocked by default.
 | `EXPO_PUBLIC_LIVE_FEATURES`   | Comma list (`feed,notifications`) or `all`: these features call the API    |
 | `EXPO_PUBLIC_API_URL`         | API base URL. Default: the Metro host on port 3000 (works on a LAN device) |
 
-Features: `feed`, `discover`, `profile`, `social`, `messages`, `notifications`. To flip a feature's
+Features: `feed`, `discover`, `profile`, `social`, `messages`, `notifications`, `posts`. To flip a feature's
 default in code, edit `MOCKED_IN_CODE` in `src/lib/api/config.ts`. Restart Metro with `--clear` after
 changing an `EXPO_PUBLIC_*` value.
 
@@ -119,6 +119,68 @@ the contribution graph (`GET /users/:handle/activity`, counted in the device's t
   Firebase account, and returns to Welcome.
 
 Mocked, edits, switches and deletions are saved on the device instead.
+
+### New post
+
+The composer (`/post/new`, a full-screen modal) opens from the feed's prompt, or from its code
+button with a code block ready. It has a 500-character text, tags (up to 5), and one
+attachment:
+
+- **Code:** a language, an optional file name and the code (up to 5,000 characters).
+- **Image:** one image from the photo library. It is resized so the longer side is at most 1600px,
+  saved as JPEG, and uploaded to Cloudinary (`posts/<uid>/`) with a progress bar. It can have alt
+  text.
+- **GitHub repo:** `owner/repo` or any github.com link. The API looks it up and the card shows its
+  description, language and stars.
+
+Post stays disabled until the post is valid: there is text, the code isn't empty, the image has
+uploaded and the repo was found. Posting is optimistic. The post goes on top of For you and your
+profile, and the composer closes. If `POST /posts` fails (for example 429 after 10 posts in a
+minute), the post is taken off again and the feed shows "Your post wasn't posted" with **Edit**,
+which reopens the composer with everything you wrote. Closing a started post asks first.
+
+Posting follows the `posts` feature flag. Mocked, uploads, repo lookups and new posts stay on the
+device. Live, images also need a Cloudinary account on the server (see [Posts](#posts)). The app
+asks the API to sign each upload, then sends the file straight to Cloudinary, so it needs no keys
+of its own.
+
+### Feed
+
+The feed has three tabs: For you, Following and Q&A. Each loads 20 posts at a time as you scroll.
+
+- **Loading:** four placeholder posts while the first page loads, and one at the bottom while the
+  next page loads.
+- **Refreshing:** pull down to reload from the top (on phones; the web has no pull gesture). Only
+  the first page is fetched again, and For you is ranked again.
+- **New posts:** while the feed is on screen, the app asks every minute how many posts arrived
+  since it loaded. When there are some, a "3 new posts" pill floats over the top of the list.
+  Tapping it scrolls up and refreshes.
+- **Empty and error states:** each tab has its own empty message. Following also has a **Find
+  developers** button that opens Discover. If the first page fails, the tab shows the error with
+  **Try again**. If a later page or a refresh fails, a Retry row appears and the posts already
+  loaded stay.
+
+The feed follows the `feed` feature flag. Mocked, it filters the mock posts and never shows the
+pill.
+
+### Likes, comments and bookmarks
+
+- **Like, repost, bookmark:** the button changes at once, on every screen that shows the post.
+  Liking plays a short pop (skipped when the system asks for reduced motion) and a light haptic
+  tap on phones. If the API refuses, the button goes back and a toast says why. Bookmarking says
+  "Saved to bookmarks" or "Removed from bookmarks".
+- **Post screen** (`/post/[id]`): tap a post to open it with its comments, oldest first. The
+  comment button opens it with the reply box focused. The box sits above the keyboard. A new
+  comment shows straight away (marked "sending…") and raises the comment count everywhere. If it
+  fails, it's taken off, a toast says why, and the text goes back in the box.
+- **Bookmarks** (`/bookmarks`): the bookmark button at the top of your own profile. Removing a
+  bookmark there takes the post off the list.
+- **Copy code:** Copy on a code block puts the code on the clipboard and shows "Copied to
+  clipboard".
+
+All of this follows the `posts` feature flag (likes used to follow `feed`). Mocked, nothing is sent
+and the mock posts have a few comments. Live, the API also needs `npm run db:migrate` (see
+[Likes, comments and bookmarks](#likes-comments-and-bookmarks-1)).
 
 ## Server
 
@@ -231,3 +293,113 @@ After pulling this change, run `npm run db:migrate` (adds `projects` and
 
 To sign in as the seeded mock user, put your Firebase uid in `SEED_FIREBASE_UID` and run
 `npm run db:seed` again.
+
+### Posts
+
+| Endpoint                            | Auth    | Answers                                              |
+| ----------------------------------- | ------- | ---------------------------------------------------- |
+| `POST /posts`                       | profile | 201 `Post`. 10 a minute per account, then 429        |
+| `GET /github/repos/:owner/:name`    | profile | The `Repo` card for a public repository. 30 a minute |
+| `POST /uploads/post-images`         | profile | 201 a signed Cloudinary upload. 20 a minute          |
+| `DELETE /uploads/post-images/:name` | profile | 204. Deletes one of your uploads before it's posted  |
+
+`POST /posts` takes `{ body, tags?, attachment? }`:
+
+- `body` is 1-500 characters after trimming.
+- `tags` is up to 5. Each is stored lowercase without `#`, with duplicates removed.
+- `attachment` is one of:
+  - `{ type: 'code', language, filename?, code }`, where `language` is one of
+    `server/src/lib/code-languages.ts`.
+  - `{ type: 'image', url, alt?, aspectRatio }`. `url` must be a Cloudinary URL from
+    `CLOUDINARY_CLOUD_NAME`, inside the poster's own `posts/<uid>/` folder (400
+    `IMAGE_URL_INVALID`). Without Cloudinary the answer is 503 `IMAGES_NOT_CONFIGURED`.
+  - `{ type: 'repo', owner, name }`. The server fetches the card from GitHub itself, so clients
+    can't make up stars.
+
+GitHub lookups are cached in Redis for 10 minutes. Errors:
+
+- 404 `REPO_NOT_FOUND`: missing or private.
+- 503 `GITHUB_RATE_LIMITED`: GitHub's own limit. It allows 60 lookups an hour without
+  `GITHUB_API_TOKEN` and 5,000 with any personal access token.
+- 502 `GITHUB_UNAVAILABLE`.
+
+Image uploads go straight from the app to Cloudinary. `POST /uploads/post-images` returns
+`{ uploadUrl, fields, name }`. The app posts the file to `uploadUrl` with every field unchanged.
+The fields are signed with the API secret and fix the upload's name to
+`posts/<your uid>/<random>`, so a client can't write anywhere else. Formats are limited to JPEG, PNG
+and WebP, and the signature expires after an hour. Cloudinary's free plan is enough. It has no
+local emulator, so testing uploads needs a real account.
+
+Rate limits are a sliding window in Redis (`middleware/rate-limit.ts`). Responses carry the
+`RateLimit-*` headers. Over the limit the answer is 429 `RATE_LIMITED` with `Retry-After`. If
+Redis is down, requests go through rather than fail.
+
+| Env var (in `server/.env`) | Effect                                                   |
+| -------------------------- | -------------------------------------------------------- |
+| `CLOUDINARY_CLOUD_NAME`    | Cloudinary account for post images (console > Dashboard) |
+| `CLOUDINARY_API_KEY`       | Its API key. Set all three Cloudinary keys or none       |
+| `CLOUDINARY_API_SECRET`    | Its API secret. Only on the server, never in the app     |
+| `GITHUB_API_TOKEN`         | Optional token for repo lookups (no scopes needed)       |
+
+### Feed
+
+| Endpoint                   | Auth    | Answers                                                |
+| -------------------------- | ------- | ------------------------------------------------------ |
+| `GET /feed/following`      | profile | Posts by people you follow, newest first               |
+| `GET /feed/for-you`        | profile | Recent posts ranked for you, then older posts          |
+| `GET /feed/questions`      | profile | Questions (the Q&A tab), newest first                  |
+| `GET /feed/:tab/new-count` | profile | `{ count }` of posts since `?since=<asOf>`, at most 20 |
+
+Each feed returns `{ items, nextCursor, asOf }`, 20 posts a page. Pass `nextCursor` back as
+`?cursor=` for the next page. Anything else is 400 `INVALID_CURSOR`. `asOf` is when the page was
+made; the app polls `new-count` with it.
+
+Cursors keep `created_at` to the microsecond. Postgres stores microseconds, and a millisecond cursor
+could skip a post made in the same millisecond as the last one on a page.
+
+**Following** keeps a per-user cache in Redis: a sorted set of post ids, scored by time.
+
+- When someone with fewer than 5,000 followers posts, the post id is added to each follower's
+  cache (fan-out on write). It runs after `POST /posts` responds, and only touches caches that
+  exist, so inactive users cost nothing.
+- Posts by people with 5,000 or more followers never go into caches. Each page reads them from
+  Postgres and merges them in (merge on read).
+- A cache is built from Postgres on first read. It keeps the newest 800 posts and expires 24 hours
+  after its last read. Older pages, or any Redis failure, fall back to reading Postgres directly.
+- `users.followers_count` says which side of 5,000 an author is on. A database trigger keeps it
+  equal to the `follows` rows, including when accounts are deleted.
+- There are no follow or unfollow routes yet. When they're added, they should delete the
+  follower's cache key (`followingCacheKey`) so it rebuilds.
+
+**For you** ranks posts from the 7 days before your first page:
+
+- Score: `(likes + comments × 2 + reposts × 3 + 1) ÷ (hours old + 2)^1.5`. The +1 lets new posts
+  with no reactions still appear.
+- ×1.5 when a tag matches one of your skills. "React Native" matches `#react-native`.
+- Your own posts from the last 10 minutes come first, so a post you just wrote stays on top after
+  a refresh. Your older posts aren't in For you; they're on your profile.
+- The top 500 are ranked once and kept in Redis for 30 minutes, so later pages don't shift as
+  likes come in. The cursor is a position in that list. After those 500, the feed continues with
+  older posts, newest first. Refreshing ranks again.
+
+`server/src/services/feed.service.ts` has the constants (page size, window, boost, the 5,000
+cutoff in `following-cache.service.ts`). After pulling this change, run `npm run db:migrate`: it
+adds `users.followers_count`, fills it in and creates the trigger.
+
+### Likes, comments and bookmarks
+
+| Endpoint                                        | Auth    | Answers                                                  |
+| ----------------------------------------------- | ------- | -------------------------------------------------------- |
+| `GET /posts/:id`                                | profile | The `Post` as you see it                                 |
+| `POST /posts/:id/like` (`repost`, `bookmark`)   | profile | `{ active: true, count }`. 120 a minute, all three       |
+| `DELETE /posts/:id/like` (`repost`, `bookmark`) | profile | `{ active: false, count }`                               |
+| `GET /posts/:id/comments`                       | profile | `{ items, nextCursor }`, oldest first, 20 a page         |
+| `POST /posts/:id/comments`                      | profile | 201 `Comment`. `{ body }`, 1-500 characters. 20 a minute |
+| `GET /me/bookmarks`                             | profile | `{ items, nextCursor }` of posts, last saved first       |
+
+Liking, reposting and bookmarking are idempotent: doing it twice leaves one row, and removing one
+that isn't there is fine. `count` is the post's new total. A post that doesn't exist is 404
+`POST_NOT_FOUND` on every route here. Comment and bookmark cursors work like the feed's.
+
+`npm run db:migrate` adds the id (or post id) to the comment and bookmark indexes, so these lists
+page from the index.
