@@ -109,6 +109,8 @@ const styles = StyleSheet.create({
   searchInput: { minHeight: textField.searchHeight - borderWidth * 2 },
   input: {
     flex: 1,
+    // On web an input won't go below its default width otherwise, and squeezes the icons.
+    minWidth: 0,
     minHeight: textField.height - borderWidth * 2,
     fontFamily: typography.body.fontFamily,
     fontSize: typography.body.fontSize,
