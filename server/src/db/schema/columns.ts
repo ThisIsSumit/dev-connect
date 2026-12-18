@@ -1,5 +1,8 @@
 import { sql } from 'drizzle-orm';
-import { text, timestamp } from 'drizzle-orm/pg-core';
+import { customType, text, timestamp } from 'drizzle-orm/pg-core';
+
+/** Postgres full-text search vector. Only ever generated and searched, so never selected. */
+export const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 
 /** `timestamptz not null default now()`. */
 export const createdAt = () => timestamp({ withTimezone: true }).notNull().defaultNow();

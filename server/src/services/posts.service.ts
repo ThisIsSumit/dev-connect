@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
 import { qualified } from '../db/qualified.js';
@@ -64,9 +64,12 @@ const viewerHas = (
     ? sql<boolean>`exists(select 1 from ${table} where ${qualified(table, 'post_id')} = ${postId} and ${qualified(table, 'user_id')} = ${viewerId})`
     : sql<null>`null`;
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- only leaving it out
+const { searchVector: _searchVector, ...postRowColumns } = getTableColumns(posts);
+
 /** A post row with its counts and the viewer's state, as toPublicPost reads it. */
 const postColumns = (viewerId: string | undefined) => ({
-  post: posts,
+  post: postRowColumns,
   at: exactCreatedAt,
   likes: countOf(likes),
   comments: commentCount,
@@ -247,7 +250,7 @@ export async function createPost(
       createdAt: new Date(),
       ...columns,
     })
-    .returning();
+    .returning(postRowColumns);
   if (!row) throw new Error('Insert into posts returned no row');
   const user = await getUserById(author.id, author.id);
   if (!user) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');

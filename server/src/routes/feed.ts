@@ -10,7 +10,9 @@ import {
   forYouFeed,
   newPostCount,
   questionsFeed,
+  tagFeed,
 } from '../services/feed.service.js';
+import { tagSchema } from './posts.js';
 
 export const feedRouter = Router();
 
@@ -35,6 +37,16 @@ feedRouter.get('/following', requireAuth(), validate(pageSchema), feedHandler(fo
 feedRouter.get('/for-you', requireAuth(), validate(pageSchema), feedHandler(forYouFeed));
 /** The Q&A tab: questions, newest first. */
 feedRouter.get('/questions', requireAuth(), validate(pageSchema), feedHandler(questionsFeed));
+
+const tagFeedSchema = { ...pageSchema, params: z.object({ tag: tagSchema }) };
+
+/** A tag's posts, newest first. `#` is fine in front of the tag (as `%23`). */
+feedRouter.get('/tags/:tag', requireAuth(), validate(tagFeedSchema), async (req, res) => {
+  const { params, query } = validated(res, tagFeedSchema);
+  res
+    .set('Cache-Control', 'private, no-store')
+    .json(await tagFeed(currentProfile(req).id, params.tag, query.cursor));
+});
 
 const newCountSchema = {
   params: z.object({ tab: z.enum(['following', 'for-you', 'questions']) }),

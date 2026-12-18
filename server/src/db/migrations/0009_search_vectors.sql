@@ -1,0 +1,5 @@
+ALTER TABLE "posts" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('pg_catalog.simple', public.search_words(tags)), 'A') || setweight(to_tsvector('pg_catalog.english', public.search_words(body)), 'B')) STORED;--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector('pg_catalog.simple', public.search_words(name) || ' ' || public.search_words(handle)), 'A') || setweight(to_tsvector('pg_catalog.simple', public.search_words(skills)), 'B') || setweight(to_tsvector('pg_catalog.english', public.search_words(headline) || ' ' || public.search_words(bio)), 'C') || setweight(to_tsvector('pg_catalog.simple', public.search_words(location)), 'D')) STORED;--> statement-breakpoint
+CREATE INDEX "posts_search_idx" ON "posts" USING gin ("search_vector");--> statement-breakpoint
+CREATE INDEX "users_search_idx" ON "users" USING gin ("search_vector");--> statement-breakpoint
+CREATE INDEX "users_skill_tags_idx" ON "users" USING gin (public.skill_tags("skills"));

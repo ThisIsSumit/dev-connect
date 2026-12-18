@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, jsonb, pgEnum, pgTable, real, text, uuid } from 'drizzle-orm/pg-core';
 
-import { createdAt, textArray } from './columns.js';
+import { createdAt, textArray, tsvector } from './columns.js';
 import { users } from './users.js';
 
 /** A GitHub repository shown as a card. Same shape as `Repo` in the app's lib/types.ts. */
@@ -43,6 +43,10 @@ export const posts = pgTable(
     /** Lowercase, without the leading #. */
     tags: textArray(),
     createdAt: createdAt(),
+    /** For GET /search: tags (A, as written) and the body (B, stemmed). */
+    searchVector: tsvector().generatedAlwaysAs(
+      sql`setweight(to_tsvector('pg_catalog.simple', public.search_words(tags)), 'A') || setweight(to_tsvector('pg_catalog.english', public.search_words(body)), 'B')`,
+    ),
   },
   (t) => [
     // Indexes on (…, created_at, id) are ascending on purpose: Postgres scans them backwards for
@@ -58,11 +62,13 @@ export const posts = pgTable(
       .where(sql`${t.kind} = 'question'`),
     // Tag pages and search: `tags @> array['rust']`.
     index('posts_tags_idx').using('gin', t.tags),
+    index('posts_search_idx').using('gin', t.searchVector),
     check('posts_one_attachment', sql`num_nonnulls(${t.code}, ${t.repo}, ${t.imageUrl}) <= 1`),
     check('posts_code_has_lang', sql`(${t.code} is null) = (${t.codeLang} is null)`),
     check('posts_image_has_alt', sql`${t.imageUrl} is null or ${t.imageAlt} is not null`),
   ],
 );
 
-export type PostRow = typeof posts.$inferSelect;
+/** A post as loaded: everything but the search vector, which only Postgres reads. */
+export type PostRow = Omit<typeof posts.$inferSelect, 'searchVector'>;
 export type NewPostRow = typeof posts.$inferInsert;

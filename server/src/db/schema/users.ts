@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
-import { createdAt, textArray } from './columns.js';
+import { createdAt, textArray, tsvector } from './columns.js';
 
 /** Avatar fill colours the app can draw (theme token names). Null: the app picks one from the name. */
 export const AVATAR_COLORS = ['accent', 'success', 'like', 'surface2'] as const;
@@ -31,8 +31,19 @@ export const users = pgTable(
     followersCount: integer().notNull().default(0),
     followingCount: integer().notNull().default(0),
     createdAt: createdAt(),
+    /**
+     * For GET /search: name and handle weigh most, then skills, then headline and bio, then
+     * location. Names aren't stemmed ('simple'); prose is ('english'). search_words() is in
+     * migration 0008_search_functions.
+     */
+    searchVector: tsvector().generatedAlwaysAs(
+      sql`setweight(to_tsvector('pg_catalog.simple', public.search_words(name) || ' ' || public.search_words(handle)), 'A') || setweight(to_tsvector('pg_catalog.simple', public.search_words(skills)), 'B') || setweight(to_tsvector('pg_catalog.english', public.search_words(headline) || ' ' || public.search_words(bio)), 'C') || setweight(to_tsvector('pg_catalog.simple', public.search_words(location)), 'D')`,
+    ),
   },
   (t) => [
+    index('users_search_idx').using('gin', t.searchVector),
+    // People who share a skill, whatever its spelling: `skill_tags(skills) && array['react-native']`.
+    index('users_skill_tags_idx').using('gin', sql`public.skill_tags(${t.skills})`),
     check('users_handle_format', sql`${t.handle} ~ '^[a-z0-9_.]{2,30}$'`),
     check(
       'users_avatar_color_valid',

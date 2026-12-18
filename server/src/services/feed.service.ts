@@ -1,4 +1,4 @@
-import { and, eq, gt, lte, ne, type SQL, sql } from 'drizzle-orm';
+import { and, arrayContains, eq, gt, lte, ne, type SQL, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
 import { qualified } from '../db/qualified.js';
@@ -135,6 +135,19 @@ export async function questionsFeed(viewerId: string, cursor?: string): Promise<
   const after = cursor ? decodePostCursor(cursor) : null;
   const keys = await keysWhere(
     and(eq(posts.kind, 'question'), after ? olderThan(after) : undefined),
+    FEED_PAGE_SIZE + 1,
+  );
+  const { page, nextCursor } = pageOf(keys);
+  return toPage(page, viewerId, nextCursor, nowIso());
+}
+
+// ── Tags ─────────────────────────────────────────────────────────────────────
+
+/** Posts with a tag (lowercase, without #), newest first. */
+export async function tagFeed(viewerId: string, tag: string, cursor?: string): Promise<FeedPage> {
+  const after = cursor ? decodePostCursor(cursor) : null;
+  const keys = await keysWhere(
+    and(arrayContains(posts.tags, [tag]), after ? olderThan(after) : undefined),
     FEED_PAGE_SIZE + 1,
   );
   const { page, nextCursor } = pageOf(keys);
