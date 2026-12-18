@@ -1,0 +1,11 @@
+{
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit",
+    "source.organizeImports": "explicit"
+  },
+  "eslint.workingDirectories": ["./app"],
+  "prettier.prettierPath": "./app/node_modules/prettier",
+  "typescript.tsdk": "app/node_modules/typescript/lib"
+}
