@@ -23,6 +23,7 @@ import {
 } from '@/theme';
 
 import { Text } from './text';
+import { showToast } from './toast';
 
 export type CodeBlockProps = {
   code: string;
@@ -77,8 +78,10 @@ export function CodeBlock({ code, language, filename, copyable = true, style }: 
     try {
       await Clipboard.setStringAsync(source);
       setCopied(true);
+      showToast('Copied to clipboard');
     } catch (error) {
       console.warn('Copy to clipboard failed', error);
+      showToast("Couldn't copy the code");
     }
   };
 

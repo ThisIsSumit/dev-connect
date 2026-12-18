@@ -7,6 +7,7 @@ import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import { ToastHost } from '@/components/ui';
 import { ProfileCheckError } from '@/features/onboarding/components/profile-check-error';
 import { useProfileStatus } from '@/features/onboarding/hooks/use-profile-status';
 import { ApiProvider } from '@/lib/api';
@@ -61,6 +62,7 @@ export default function RootLayout() {
           <ThemeProvider value={navigationTheme}>
             <StatusBar style="light" />
             <RootNavigator />
+            <ToastHost />
           </ThemeProvider>
         </KeyboardProvider>
       </ApiProvider>

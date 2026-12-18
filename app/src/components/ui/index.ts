@@ -39,3 +39,4 @@ export { TextField, type TextFieldProps } from './text-field';
 export { TypingIndicator, type TypingIndicatorProps } from './typing-indicator';
 export { QueryState, type QueryStateProps } from './query-state';
 export { ToggleRow, type ToggleRowProps } from './toggle-row';
+export { showToast, ToastHost } from './toast';

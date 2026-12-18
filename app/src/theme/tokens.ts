@@ -372,6 +372,17 @@ export const likeAnimation = {
   downMs: 140,
 } as const;
 
+/**
+ * Toast: a short confirmation ("Copied to clipboard") in a pill above the tab bar. Flat on
+ * surface2 with a 1px border, like the other floating controls: no shadow.
+ */
+export const toast = {
+  durationMs: 2000,
+  /** Clears the tab bar (its content and top padding) with a little room to spare. */
+  bottomOffset: tabBar.contentHeight + tabBar.paddingTop + spacing[3],
+  maxWidth: 360,
+} as const;
+
 /** Settings: one row of an account card (a 44pt+ target). */
 export const settings = {
   rowHeight: 52,
