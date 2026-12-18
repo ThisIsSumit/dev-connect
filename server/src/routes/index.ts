@@ -1,0 +1,18 @@
+import { Router } from 'express';
+
+import { authRouter } from './auth.js';
+import { handlesRouter } from './handles.js';
+import { healthRouter } from './health.js';
+import { meRouter } from './me.js';
+import { onboardingRouter } from './onboarding.js';
+import { usersRouter } from './users.js';
+
+/** Every route the API serves. Mount new feature routers here. */
+export const router = Router();
+
+router.use('/health', healthRouter);
+router.use('/auth', authRouter);
+router.use('/me', meRouter);
+router.use('/users', usersRouter);
+router.use('/handles', handlesRouter);
+router.use('/onboarding', onboardingRouter);

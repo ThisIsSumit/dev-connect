@@ -1,0 +1,12 @@
+{
+  "//": "scripts/ import the app's mock data (app/src/mocks). The app's files are ESM syntax in a package without \"type\": \"module\", so check them the way tsx runs them: bundler resolution.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "paths": {
+      "@/lib/types": ["../app/src/lib/types.ts"]
+    }
+  },
+  "include": ["scripts"]
+}

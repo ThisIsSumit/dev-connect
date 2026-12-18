@@ -1,0 +1,39 @@
+# Local Postgres and Redis for development: `npm run db:up` / `npm run db:down`.
+# Host ports come from .env (POSTGRES_PORT, REDIS_PORT) so they can move if 5432/6379 are taken.
+name: devconnect
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: devconnect
+      POSTGRES_PASSWORD: devconnect
+      POSTGRES_DB: devconnect
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U devconnect -d devconnect']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:
