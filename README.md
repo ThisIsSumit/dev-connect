@@ -34,8 +34,9 @@ All features are mocked by default.
 | `EXPO_PUBLIC_LIVE_FEATURES`   | Comma list (`feed,notifications`) or `all`: these features call the API    |
 | `EXPO_PUBLIC_API_URL`         | API base URL. Default: the Metro host on port 3000 (works on a LAN device) |
 
-Features: `feed`, `discover`, `profile`, `social`, `messages`, `notifications`, `posts`. To flip a feature's
-default in code, edit `MOCKED_IN_CODE` in `src/lib/api/config.ts`. Restart Metro with `--clear` after
+Features: `feed`, `discover`, `jobs`, `profile`, `social`, `messages`, `notifications`, `posts`. The API has no
+endpoints for `jobs`, `messages` and `notifications` yet, so leave those out (and don't use `all`). To flip a
+feature's default in code, edit `MOCKED_IN_CODE` in `src/lib/api/config.ts`. Restart Metro with `--clear` after
 changing an `EXPO_PUBLIC_*` value.
 
 The query cache is persisted to MMKV for 24 hours (live data only). In Expo Go MMKV isn't
@@ -182,6 +183,37 @@ All of this follows the `posts` feature flag (likes used to follow `feed`). Mock
 and the mock posts have a few comments. Live, the API also needs `npm run db:migrate` (see
 [Likes, comments and bookmarks](#likes-comments-and-bookmarks-1)).
 
+### Following people
+
+- **Follow buttons** are on Discover, profiles, notifications ("Follow back" when someone follows
+  you) and the lists below. The button, their follower count and your following count change at
+  once, on every screen. If the API refuses, they go back and a toast says why. Quick taps on one
+  person are sent in order, so the last one wins.
+- **Lists** (`/user/[handle]/followers` and `/following`): tap the counts on a profile. Most recent
+  first, 20 at a time. Someone you unfollow in your own list keeps their row until you reopen it,
+  so you can undo it.
+
+This follows the `social` feature flag. Notifications still show mock people, who don't exist in
+the API, so following them stays on the device even with `social` live. The same goes for Discover
+until `discover` is live.
+
+### Discover and search
+
+- **Discover** shows developers to follow, this week's trending tags and jobs. Jobs are still mock
+  data. Pull down to refresh (on phones).
+- **Search:** tapping the field shows your recent searches. Typing searches after a 300 ms pause,
+  in People, Posts and Tags tabs; only the open tab asks the API. Cancel, or Android's back button,
+  leaves the search.
+- **Recent searches** are the last 10 you submitted or opened a result from. They stay on the
+  device, separately for each account, and go when the account is deleted.
+- **Filter chips** apply to Discover and to search results. React Native, TypeScript, Rust and Go
+  match skills and tags. Open to work matches people with that switch on. Remote matches the word
+  "remote" in a headline, bio, location, post or tag (and remote jobs).
+- **Tag feed** (`/tag/[tag]`): every post with a tag, newest first. Tap a tag anywhere to open it:
+  on a post, in Trending or in search results.
+
+Discover and search follow the `discover` feature flag, and tag feeds follow `feed`.
+
 ## Server
 
 Needs Node 20+ and Docker.
@@ -218,9 +250,13 @@ If something already uses port 5432 or 6379 (for example a local PostgreSQL inst
 ### Database
 
 Tables: `users`, `posts`, `follows`, `likes`, `bookmarks`, `reposts`, `comments`, `jobs`,
-`notifications`, `projects`, `notification_settings` (see `server/src/db/schema/`). Counts such as followers and likes are computed
-from these tables, so seeded numbers are the real interactions between the 9 mock users, not the
+`notifications`, `projects`, `notification_settings` (see `server/src/db/schema/`). Like, repost and comment counts are computed from these tables;
+follower and following counts are kept on `users` by a trigger on `follows`. Either way seeded numbers are the real interactions between the 9 mock users, not the
 round numbers the app's mocks display.
+
+`users.search_vector` and `posts.search_vector` are generated `tsvector` columns with GIN indexes, so
+Postgres keeps them up to date. Their migrations also enable the `unaccent` extension, which ships
+with Postgres.
 
 ### Auth
 
@@ -246,20 +282,24 @@ GitHub fails. Nothing is stored.
 
 ### Users
 
-| Endpoint                         | Auth      | Answers                                                           |
-| -------------------------------- | --------- | ----------------------------------------------------------------- |
-| `POST /users/me`                 | signed in | 201 `User`. Creates the profile (onboarding), with first follows  |
-| `GET /users/me`                  | profile   | `User`; 403 `PROFILE_REQUIRED` before onboarding                  |
-| `PATCH /users/me`                | profile   | `User`. Changes only the fields sent                              |
-| `DELETE /users/me`               | profile   | 204. Deletes the profile and everything it owns                   |
-| `GET /users/me/settings`         | profile   | Notification switches: `{ likes, comments, mentions, … }`         |
-| `PATCH /users/me/settings`       | profile   | All the switches, after changing the ones sent                    |
-| `GET /users/:handle`             | public    | `User` (with `isFollowing` when signed in); 404 `USER_NOT_FOUND`  |
-| `GET /users/:handle/posts`       | public    | `{ items: Post[], nextCursor }`, newest first (`?cursor=&limit=`) |
-| `GET /users/:handle/repos`       | public    | Their `projects` as `Repo[]`, pinned first, then by stars         |
-| `GET /users/:handle/activity`    | public    | The contribution graph for `?tz=` (see below)                     |
-| `GET /handles/:handle/available` | signed in | `{ handle, available, reason: 'taken' \| 'reserved' \| null }`    |
-| `GET /onboarding/suggestions`    | signed in | Up to 5 `FollowSuggestion`s for `?skills=TypeScript,Go`           |
+| Endpoint                         | Auth      | Answers                                                                |
+| -------------------------------- | --------- | ---------------------------------------------------------------------- |
+| `POST /users/me`                 | signed in | 201 `User`. Creates the profile (onboarding), with first follows       |
+| `GET /users/me`                  | profile   | `User`; 403 `PROFILE_REQUIRED` before onboarding                       |
+| `PATCH /users/me`                | profile   | `User`. Changes only the fields sent                                   |
+| `DELETE /users/me`               | profile   | 204. Deletes the profile and everything it owns                        |
+| `GET /users/me/settings`         | profile   | Notification switches: `{ likes, comments, mentions, … }`              |
+| `PATCH /users/me/settings`       | profile   | All the switches, after changing the ones sent                         |
+| `GET /users/:handle`             | public    | `User` (with `isFollowing` when signed in); 404 `USER_NOT_FOUND`       |
+| `GET /users/:handle/posts`       | public    | `{ items: Post[], nextCursor }`, newest first (`?cursor=&limit=`)      |
+| `GET /users/:handle/repos`       | public    | Their `projects` as `Repo[]`, pinned first, then by stars              |
+| `GET /users/:handle/activity`    | public    | The contribution graph for `?tz=` (see below)                          |
+| `POST /users/:id/follow`         | profile   | `{ following: true, followers }`. 60 a minute, with unfollows          |
+| `DELETE /users/:id/follow`       | profile   | `{ following: false, followers }`                                      |
+| `GET /users/:handle/followers`   | public    | `{ items: User[], nextCursor }`, most recent first (`?cursor=&limit=`) |
+| `GET /users/:handle/following`   | public    | The same, for the people they follow                                   |
+| `GET /handles/:handle/available` | signed in | `{ handle, available, reason: 'taken' \| 'reserved' \| null }`         |
+| `GET /onboarding/suggestions`    | signed in | Up to 5 `FollowSuggestion`s for `?skills=TypeScript,Go`                |
 
 `User` is the app's type (`app/src/lib/types.ts`), with `stats` counted from the tables.
 `POST /users/me` takes `{ handle, name, skills, openToWork?, headline?, follow? }`. `skills` needs at
@@ -280,16 +320,23 @@ likes the user made that day in `tz` (an IANA zone; default `UTC`). `levels` map
 graph's 5 shades: 0 stays 0, and other days are scaled against the user's busiest day in quarters
 (`server/src/lib/activity.ts`).
 
-Posts use a keyset cursor, so new posts never shift a page; a malformed one is 400
+Following is by user id and idempotent: doing it twice leaves one follow, and unfollowing someone you
+don't follow is fine. `followers` is their new count. Following yourself is 400
+`CANNOT_FOLLOW_SELF`, and an id that doesn't exist is 404 `USER_NOT_FOUND`. A trigger updates
+`users.followers_count` and `users.following_count` in the same transaction as the `follows` row, so
+onboarding's follows and deleted accounts are counted too. It locks both people in id order, so two
+people following each other at the same moment can't deadlock.
+
+Posts, followers and following use a keyset cursor, so new entries never shift a page; a malformed one is 400
 `INVALID_CURSOR`. Settings start all on and are stored only once changed. Deleting a profile
 cascades to its posts (and their comments, likes, reposts and bookmarks), follows, projects,
 notifications and settings. Jobs it shared stay, without the poster.
 
-None of these endpoints are rate-limited yet. Add a limit to the availability check before launch,
+Apart from follows, these endpoints aren't rate-limited yet. Add a limit to the availability check before launch,
 since any signed-in account can probe handles with it.
 
-After pulling this change, run `npm run db:migrate` (adds `projects` and
-`notification_settings`) and, optionally, `npm run db:seed` to load the mock projects.
+After pulling this change, run `npm run db:migrate` (adds `projects`,
+`notification_settings` and the follow counts) and, optionally, `npm run db:seed` to load the mock projects.
 
 To sign in as the seeded mock user, put your Firebase uid in `SEED_FIREBASE_UID` and run
 `npm run db:seed` again.
@@ -349,6 +396,7 @@ Redis is down, requests go through rather than fail.
 | `GET /feed/for-you`        | profile | Recent posts ranked for you, then older posts          |
 | `GET /feed/questions`      | profile | Questions (the Q&A tab), newest first                  |
 | `GET /feed/:tab/new-count` | profile | `{ count }` of posts since `?since=<asOf>`, at most 20 |
+| `GET /feed/tags/:tag`      | profile | Posts with the tag, newest first                       |
 
 Each feed returns `{ items, nextCursor, asOf }`, 20 posts a page. Pass `nextCursor` back as
 `?cursor=` for the next page. Anything else is 400 `INVALID_CURSOR`. `asOf` is when the page was
@@ -368,8 +416,8 @@ could skip a post made in the same millisecond as the last one on a page.
   after its last read. Older pages, or any Redis failure, fall back to reading Postgres directly.
 - `users.followers_count` says which side of 5,000 an author is on. A database trigger keeps it
   equal to the `follows` rows, including when accounts are deleted.
-- There are no follow or unfollow routes yet. When they're added, they should delete the
-  follower's cache key (`followingCacheKey`) so it rebuilds.
+- Following or unfollowing someone deletes your cache, so the next read rebuilds it. A rebuild that
+  started before the change isn't saved.
 
 **For you** ranks posts from the 7 days before your first page:
 
@@ -403,3 +451,30 @@ that isn't there is fine. `count` is the post's new total. A post that doesn't e
 
 `npm run db:migrate` adds the id (or post id) to the comment and bookmark indexes, so these lists
 page from the index.
+
+### Discover and search
+
+| Endpoint                      | Auth    | Answers                                                                    |
+| ----------------------------- | ------- | -------------------------------------------------------------------------- |
+| `GET /discover/people`        | profile | `FollowSuggestion[]`, best first (`?limit=`, default 20, at most 50)       |
+| `GET /discover/trending-tags` | profile | `{ tag, posts }[]` for the last 7 days (`?limit=`, default 10, at most 30) |
+| `GET /search?q=&type=`        | profile | `{ items, nextCursor }` of users, posts or tags, 20 a page. 120 a minute   |
+
+All three take the filters `?topic=react-native`, `?openToWork=true` and `?remote=true`.
+
+**People** leaves out you and everyone you follow. The score is 3 for each skill you share, 2 for
+each person you follow who follows them, and 1 for each post or comment in the last 14 days. Each
+part counts at most 5. Ties go to whoever has more followers. `reason` says why, such as "Followed
+by Mara and 3 others".
+
+**Search** uses Postgres full-text search. `type` is `people`, `posts` or `tags`.
+
+- Every word has to match, and the last one may be unfinished ("typesc").
+- People are found by name, handle, skills, headline, bio and location, in that order of weight.
+  Posts are found by tag, then body.
+- Bios and posts also match other forms of a word ("migration" finds "migrations"). Accents and
+  punctuation don't matter: "tomas" finds Tomás.
+- `q` is at most 100 characters. Only the first 8 words count, and results stop after about 1,000.
+
+After pulling this change, run `npm run db:migrate`. It fills in the search columns and builds their
+indexes, which locks `users` and `posts` while it runs.
