@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { showToast } from '@/components/ui';
 import { USE_MOCKS } from '@/lib/api';
 import { tapHaptic } from '@/lib/haptics';
+import { openTag } from '@/lib/navigation';
 import { applyCommentCount, useCommentStore } from '@/lib/stores/comments';
 import { applyReactions, isActive, type Reaction, useReactionStore } from '@/lib/stores/reactions';
 import type { Post } from '@/lib/types';
@@ -13,7 +14,8 @@ import { addToBookmarks, isLocalPost, useReactionMutation } from '../api/engagem
 /**
  * What a list of PostCards needs. `apply` returns the post with this device's likes, reposts,
  * bookmarks and comments counted in; `cardProps` wires a card's buttons: the reactions flip at once
- * (and are saved when the API is live), and the card and its comment button open the post.
+ * (and are saved when the API is live), the card and its comment button open the post, and a tag
+ * opens its feed.
  */
 export function usePostActions() {
   const queryClient = useQueryClient();
@@ -50,6 +52,7 @@ export function usePostActions() {
     onLike: () => toggle(post, 'like'),
     onRepost: () => toggle(post, 'repost'),
     onBookmark: () => toggle(post, 'bookmark'),
+    onTagPress: openTag,
   });
 
   return { apply, toggle, cardProps };

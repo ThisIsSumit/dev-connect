@@ -9,6 +9,7 @@ import {
   signOut,
 } from '@/lib/auth';
 import { useLocalProfiles } from '@/lib/stores/local-profiles';
+import { useRecentSearches } from '@/lib/stores/recent-searches';
 
 import { localProfileKey } from '../../profile/api/profile';
 
@@ -39,6 +40,7 @@ async function deleteAccount({ password }: { password?: string }): Promise<void>
   } else {
     await api.delete<void>('/users/me');
   }
+  useRecentSearches.getState().clear(localProfileKey());
 
   if (method === 'none') {
     await signOut();

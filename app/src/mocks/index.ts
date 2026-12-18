@@ -14,8 +14,9 @@ export { jobs } from './jobs';
 export { notifications } from './notifications';
 export { getContributions } from './contributions';
 export { allRepos, posts, repos, snippets } from './posts';
-export { trendingStacks } from './stacks';
+export { matchesPerson, mockSearch, mockTagCounts } from './search';
 export { followSuggestions } from './suggestions';
+export { trendingTags } from './tags';
 export * from './users';
 
 export function getUserByHandle(handle: string): User | undefined {

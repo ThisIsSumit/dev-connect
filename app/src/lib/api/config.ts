@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 export const FEATURES = [
   'feed',
   'discover',
+  'jobs',
   'profile',
   'social',
   'messages',
@@ -20,6 +21,7 @@ export type Feature = (typeof FEATURES)[number];
 const MOCKED_IN_CODE: Readonly<Record<Feature, boolean>> = {
   feed: true,
   discover: true,
+  jobs: true,
   profile: true,
   social: true,
   messages: true,

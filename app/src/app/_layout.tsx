@@ -115,6 +115,7 @@ function RootNavigator() {
         <Stack.Screen name="user/[handle]/following" />
         <Stack.Screen name="post/new" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="post/[id]" />
+        <Stack.Screen name="tag/[tag]" />
         <Stack.Screen name="bookmarks" />
         <Stack.Screen name="edit-profile" />
         <Stack.Screen name="settings/index" />

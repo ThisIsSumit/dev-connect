@@ -58,6 +58,20 @@ export function useFeed(tab: FeedTab) {
   return { ...query, refresh, asOf };
 }
 
+/** GET /feed/tags/:tag?cursor= → posts with the tag, newest first. */
+export function useTagFeed(tag: string) {
+  return useFeatureInfiniteQuery<Post>({
+    feature: 'feed',
+    key: ['posts', 'tag', tag],
+    mock: () => posts.filter((post) => post.tags?.includes(tag)),
+    fetch: (cursor, signal) =>
+      api.get<FeedPage>(`/feed/tags/${encodeURIComponent(tag)}`, {
+        query: { cursor: cursor ?? undefined },
+        signal,
+      }),
+  });
+}
+
 /**
  * GET /feed/:tab/new-count?since=<asOf> → `{ count }`: posts that arrived after the feed loaded.
  * Polled every minute while `enabled` and the app is in the foreground. Always 0 when mocked.

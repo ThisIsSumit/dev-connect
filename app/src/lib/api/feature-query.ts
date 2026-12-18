@@ -1,5 +1,6 @@
 import {
   type InfiniteData,
+  keepPreviousData,
   queryOptions,
   type QueryKey,
   useInfiniteQuery,
@@ -81,6 +82,10 @@ type FeatureInfiniteQuery<TItem> = {
   mock: () => readonly TItem[];
   fetch: (cursor: string | null, signal: AbortSignal) => Promise<Page<TItem>>;
   enabled?: boolean;
+  /** Keep live results in the persisted cache (default). */
+  persist?: boolean;
+  /** When the key changes, show the last results until the new ones load (`isPlaceholderData`). */
+  keepPrevious?: boolean;
 };
 
 /** Cursor-paginated list (`{ items, nextCursor }`) from mocks or the API. */
@@ -90,6 +95,8 @@ export function useFeatureInfiniteQuery<TItem>({
   mock,
   fetch,
   enabled,
+  persist = true,
+  keepPrevious = false,
 }: FeatureInfiniteQuery<TItem>) {
   const mocked = USE_MOCKS[feature];
   const mockPage = (): Page<TItem> => ({ items: mock(), nextCursor: null });
@@ -106,7 +113,8 @@ export function useFeatureInfiniteQuery<TItem>({
     getNextPageParam: (last) => last.nextCursor,
     initialData: mocked ? () => ({ pages: [mockPage()], pageParams: [null] }) : undefined,
     staleTime: mocked ? Infinity : undefined,
-    meta: { persist: !mocked },
+    meta: { persist: !mocked && persist },
+    placeholderData: keepPrevious ? keepPreviousData : undefined,
     enabled,
   });
 }

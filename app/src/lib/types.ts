@@ -96,14 +96,19 @@ export type Comment = {
 
 // ── Discover ─────────────────────────────────────────────────────────────────
 
-/** A combination of technologies people are posting about, e.g. "Expo + tRPC + Drizzle". */
-export type TechStack = {
-  id: ID;
-  name: string;
-  technologies: readonly string[];
-  postsThisWeek: number;
-  /** Week-over-week change in posts, as a percentage. */
-  growthPercent: number;
+/** A tag and how many posts have it. */
+export type TagCount = {
+  /** Lowercase, without the leading #. */
+  tag: string;
+  posts: number;
+};
+
+/** Discover's filter chips. */
+export type DiscoverFilters = {
+  /** A technology in the form tags use, e.g. `react-native`. */
+  topic?: string;
+  openToWork?: boolean;
+  remote?: boolean;
 };
 
 // ── Jobs ─────────────────────────────────────────────────────────────────────

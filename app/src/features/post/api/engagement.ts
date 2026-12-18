@@ -68,9 +68,14 @@ type ReactionChange = { postId: string; reaction: Reaction; active: boolean };
 
 // ── One post ─────────────────────────────────────────────────────────────────
 
-/** A post already loaded by a feed, a profile, Bookmarks or the composer, so its screen opens at once. */
+/** A post a feed, profile, search, Bookmarks or the composer already has, so its screen opens at once. */
 export function findLoadedPost(queryClient: QueryClient, postId: string): Post | undefined {
-  for (const key of [featureKey('feed', 'posts'), featureKey('profile', 'posts'), bookmarksKey()]) {
+  for (const key of [
+    featureKey('feed', 'posts'),
+    featureKey('profile', 'posts'),
+    featureKey('discover', 'search', 'posts'),
+    bookmarksKey(),
+  ]) {
     for (const [, data] of queryClient.getQueriesData<PostPages>({ queryKey: key })) {
       const post = flattenPages(data).find((p) => p.id === postId);
       if (post) return post;
