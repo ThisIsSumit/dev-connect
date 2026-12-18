@@ -8,6 +8,7 @@
  */
 import { sql } from 'drizzle-orm';
 
+import { mockFollows } from '../../app/src/mocks/follows.js';
 import { jobs as mockJobs } from '../../app/src/mocks/jobs.js';
 import { notifications as mockNotifications } from '../../app/src/mocks/notifications.js';
 import { allRepos, posts as mockPosts } from '../../app/src/mocks/posts.js';
@@ -216,6 +217,17 @@ async function seed(tx: Tx) {
     }
     await tx.insert(notifications).values(row);
   }
+  // Who the other mock people follow, most recent first (a minute apart keeps the order).
+  // After the notifications, whose follows have their own dates.
+  const now = Date.now();
+  const theirFollows = Object.entries(mockFollows).flatMap(([handle, followees]) =>
+    followees.map((followee, i) => ({
+      followerId: userIds.get(mockUsers.find((u) => u.handle === handle)?.id ?? ''),
+      followeeId: userIds.get(followee.id),
+      createdAt: new Date(now - i * 60_000),
+    })),
+  );
+  await tx.insert(follows).values(theirFollows).onConflictDoNothing();
   return { skipped };
 }
 

@@ -43,6 +43,20 @@
       "when": 1797594515936,
       "tag": "0005_comments_bookmarks_cursor_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797604523430,
+      "tag": "0006_follow_counts_and_cursor_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797604528799,
+      "tag": "0007_follow_counts_trigger",
+      "breakpoints": true
     }
   ]
 }

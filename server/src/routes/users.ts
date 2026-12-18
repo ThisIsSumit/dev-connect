@@ -5,8 +5,15 @@ import { isTimeZone } from '../lib/activity.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { handleLookupSchema, handleSchema } from '../lib/handles.js';
 import { currentProfile, currentUser, optionalAuth, requireAuth } from '../middleware/auth.js';
+import { rateLimit } from '../middleware/rate-limit.js';
 import { validate, validated } from '../middleware/validate.js';
 import { getActivity } from '../services/activity.service.js';
+import {
+  FOLLOW_LISTS,
+  FOLLOWS_PAGE_SIZE,
+  listFollows,
+  setFollow,
+} from '../services/follows.service.js';
 import { listPostsByAuthor } from '../services/posts.service.js';
 import { listProjects } from '../services/projects.service.js';
 import {
@@ -91,6 +98,17 @@ const postsSchema = {
   query: z.object({
     cursor: z.string().max(200).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(POSTS_PAGE_SIZE),
+  }),
+};
+
+/** Follows and unfollows together: generous, it only stops scripts. */
+export const FOLLOWS_PER_MINUTE = 60;
+const followSchema = { params: z.object({ id: z.guid('not a user id') }) };
+const followListSchema = {
+  ...handleParams,
+  query: z.object({
+    cursor: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(FOLLOWS_PAGE_SIZE),
   }),
 };
 
@@ -187,6 +205,53 @@ usersRouter.get('/:handle/posts', optionalAuth, validate(postsSchema), async (re
   const author = await findUser(params.handle, viewerId);
   res.json(await listPostsByAuthor(author, { viewerId, cursor: query.cursor, limit: query.limit }));
 });
+
+/**
+ * Follow and unfollow, by user id. Idempotent; 200 `{ following, followers }`, the follower count
+ * being theirs afterwards. 400 CANNOT_FOLLOW_SELF, 404 USER_NOT_FOUND.
+ */
+const limitFollows = rateLimit({
+  name: 'follows',
+  limit: FOLLOWS_PER_MINUTE,
+  windowSeconds: 60,
+  key: (req) => currentProfile(req).id,
+});
+for (const [method, following] of [
+  ['post', true],
+  ['delete', false],
+] as const) {
+  usersRouter[method](
+    '/:id/follow',
+    requireAuth(),
+    limitFollows,
+    validate(followSchema),
+    async (req, res) => {
+      const { params } = validated(res, followSchema);
+      const state = await setFollow(currentProfile(req).id, params.id, following);
+      res.set('Cache-Control', 'no-store').json(state);
+    },
+  );
+}
+
+/**
+ * Who follows them, and who they follow, most recent first: `{ items: User[], nextCursor }`.
+ * 400 INVALID_CURSOR, 404 USER_NOT_FOUND.
+ */
+for (const list of FOLLOW_LISTS) {
+  usersRouter.get(
+    `/:handle/${list}`,
+    optionalAuth,
+    validate(followListSchema),
+    async (req, res) => {
+      const { params, query } = validated(res, followListSchema);
+      const viewerId = req.user?.profile?.id;
+      const user = await findUser(params.handle, viewerId);
+      res
+        .set('Cache-Control', 'private, no-store')
+        .json(await listFollows(list, user.id, { viewerId, ...query }));
+    },
+  );
+}
 
 /** Their projects (the Projects tab), pinned first. */
 usersRouter.get('/:handle/repos', validate(handleParams), async (_req, res) => {

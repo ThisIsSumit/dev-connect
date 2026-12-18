@@ -22,10 +22,11 @@ export const follows = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // Also serves "who does X follow" (and so the Following feed).
+    // Also answers "does X follow Y" and serves the Following feed.
     primaryKey({ columns: [t.followerId, t.followeeId] }),
-    // "Who follows X", newest first.
-    index('follows_followee_idx').on(t.followeeId, t.createdAt),
+    // "Who follows X" and "who does X follow", newest first; the other id breaks ties for the cursor.
+    index('follows_followee_created_at_idx').on(t.followeeId, t.createdAt, t.followerId),
+    index('follows_follower_created_at_idx').on(t.followerId, t.createdAt, t.followeeId),
     check('follows_not_self', sql`${t.followerId} <> ${t.followeeId}`),
   ],
 );

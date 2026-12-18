@@ -47,8 +47,6 @@ export interface FollowSuggestion {
 }
 
 const userId = qualified(users, 'id');
-const followerCount = sql<number>`(select count(*)::int from ${follows} where ${qualified(follows, 'followee_id')} = ${userId})`;
-const followingCount = sql<number>`(select count(*)::int from ${follows} where ${qualified(follows, 'follower_id')} = ${userId})`;
 const postCount = sql<number>`(select count(*)::int from ${posts} where ${qualified(posts, 'author_id')} = ${userId})`;
 
 /** Columns for `PublicUser`, with the viewer's follow state when there is a viewer. */
@@ -64,8 +62,8 @@ function userColumns(viewerId?: string) {
     openToWork: users.openToWork,
     skills: users.skills,
     createdAt: users.createdAt,
-    followers: followerCount,
-    following: followingCount,
+    followers: users.followersCount,
+    following: users.followingCount,
     posts: postCount,
     isFollowing: viewerId
       ? sql<boolean>`exists(select 1 from ${follows} where ${qualified(follows, 'follower_id')} = ${viewerId} and ${qualified(follows, 'followee_id')} = ${userId})`
@@ -205,7 +203,10 @@ export async function createProfile(firebaseUid: string, input: NewProfile): Pro
         const targets = await tx
           .select({ id: users.id })
           .from(users)
-          .where(and(inArray(users.handle, input.follow), ne(users.id, row.id)));
+          .where(and(inArray(users.handle, input.follow), ne(users.id, row.id)))
+          // One order for everyone: the count trigger locks these rows as it goes, so two sign-ups
+          // following the same people in different orders could deadlock.
+          .orderBy(asc(users.id));
         if (targets.length > 0) {
           await tx
             .insert(follows)
@@ -271,7 +272,7 @@ export async function suggestDevelopers(
     .select({ ...userColumns(), shared })
     .from(users)
     .where(options.excludeUserId ? ne(users.id, options.excludeUserId) : undefined)
-    .orderBy(desc(sql`cardinality(${shared})`), desc(followerCount), asc(users.createdAt))
+    .orderBy(desc(sql`cardinality(${shared})`), desc(users.followersCount), asc(users.createdAt))
     .limit(options.limit);
 
   return rows.map((row) => ({

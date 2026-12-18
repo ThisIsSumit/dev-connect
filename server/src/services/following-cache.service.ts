@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { and, eq, lt } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
@@ -22,7 +24,8 @@ import { redis } from '../lib/redis.js';
  *   them in (merge on read), so one post doesn't mean 100,000 writes.
  * - A cache is built from Postgres the first time it's read, keeps the newest FOLLOWING_CACHE_SIZE
  *   posts and expires CACHE_TTL_SECONDS after its last read, so inactive users cost nothing.
- *   Future follow/unfollow routes should delete the follower's key (followingCacheKey) so it rebuilds.
+ * - Following or unfollowing someone deletes the follower's cache (forgetFollowingCache), so the
+ *   next read rebuilds it.
  */
 export const FANOUT_MAX_FOLLOWERS = 5_000;
 export const FOLLOWING_CACHE_SIZE = 800;
@@ -35,6 +38,18 @@ const CACHE_TTL_SECONDS = 24 * 60 * 60;
 const SENTINEL = '~';
 
 export const followingCacheKey = (userId: string) => `feed:following:${userId}`;
+
+/** Marks the build in progress, so one that started before a follow or unfollow can't be saved after it. */
+const buildKey = (userId: string) => `feed:following:build:${userId}`;
+const BUILD_TTL_SECONDS = 60;
+
+/** Saves a built cache (score, member pairs from ARGV[3]) only if its build mark, ARGV[1], still stands. */
+const SAVE_BUILD = `
+if redis.call('GET', KEYS[2]) ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1], KEYS[2])
+for i = 3, #ARGV, 2 do redis.call('ZADD', KEYS[1], ARGV[i], ARGV[i + 1]) end
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+return 1`;
 
 /**
  * Adds a post to a cache that already exists and trims it to ARGV[3] posts, keeping the sentinel
@@ -98,18 +113,38 @@ function smallAuthorPosts(userId: string, limit: number): Promise<PostKey[]> {
     .limit(limit);
 }
 
-async function buildCache(userId: string): Promise<void> {
+/** False when a follow, an unfollow or a newer build overtook this one, so nothing was saved. */
+async function buildCache(userId: string): Promise<boolean> {
+  const build = randomUUID();
+  await redis.set(buildKey(userId), build, 'EX', BUILD_TTL_SECONDS);
   const keys = await smallAuthorPosts(userId, FOLLOWING_CACHE_SIZE);
-  const key = followingCacheKey(userId);
   const members = keys.flatMap((k) => [keyMicros(k.at), k.id]);
   // A post fanned out between the query and this write is lost for this cache only, until it
   // expires and rebuilds.
-  await redis
-    .multi()
-    .del(key)
-    .zadd(key, '-inf', SENTINEL, ...members)
-    .expire(key, CACHE_TTL_SECONDS)
-    .exec();
+  const saved = await redis.eval(
+    SAVE_BUILD,
+    2,
+    followingCacheKey(userId),
+    buildKey(userId),
+    build,
+    CACHE_TTL_SECONDS,
+    '-inf',
+    SENTINEL,
+    ...members,
+  );
+  return saved === 1;
+}
+
+/**
+ * Drops a user's cache after they follow or unfollow someone; the next read rebuilds it. Call it
+ * once the change is committed. Never throws: without Redis the feed reads from Postgres anyway.
+ */
+export async function forgetFollowingCache(userId: string): Promise<void> {
+  try {
+    await redis.del(followingCacheKey(userId), buildKey(userId));
+  } catch (err) {
+    logger.warn({ err, userId }, 'Could not drop the Following feed cache');
+  }
 }
 
 export interface CachedFollowing {
@@ -133,7 +168,7 @@ const toKeys = (reply: string[]): PostKey[] => {
 
 /**
  * Reads up to `limit` cached posts older than `after`, building the cache first if needed. Null
- * when Redis can't be used, so the caller falls back to Postgres.
+ * when Redis can't be used or the cache was dropped meanwhile, so the caller falls back to Postgres.
  */
 export async function readFollowingCache(
   userId: string,
@@ -142,7 +177,7 @@ export async function readFollowingCache(
 ): Promise<CachedFollowing | null> {
   const key = followingCacheKey(userId);
   try {
-    if (!(await redis.exists(key))) await buildCache(userId);
+    if (!(await redis.exists(key)) && !(await buildCache(userId))) return null;
 
     let keys: PostKey[];
     if (after) {
@@ -171,6 +206,8 @@ export async function readFollowingCache(
       );
     }
     const [size] = await Promise.all([redis.zcard(key), redis.expire(key, CACHE_TTL_SECONDS)]);
+    // Not even the sentinel: the viewer just followed or unfollowed someone.
+    if (size === 0) return null;
     return { keys, complete: size - 1 < FOLLOWING_CACHE_SIZE };
   } catch (err) {
     logger.warn({ err }, 'Following feed cache unavailable; reading from Postgres');

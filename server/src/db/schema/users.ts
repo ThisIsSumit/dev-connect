@@ -23,11 +23,13 @@ export const users = pgTable(
     openToWork: boolean().notNull().default(false),
     avatarColor: text({ enum: AVATAR_COLORS }),
     /**
-     * How many people follow them. Kept in step with `follows` by a trigger (migration
-     * 0004_followers_count_trigger), never written by the app. The Following feed reads it to
-     * decide between fan-out on write and merge on read.
+     * How many people follow them, and how many they follow. Kept in step with `follows`, in the
+     * same transaction, by a trigger (migration 0007_follow_counts_trigger), never written by the
+     * app. The Following feed reads followersCount to decide between fan-out on write and merge on
+     * read.
      */
     followersCount: integer().notNull().default(0),
+    followingCount: integer().notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
