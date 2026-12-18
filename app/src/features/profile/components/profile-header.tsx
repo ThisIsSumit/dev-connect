@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronLeft, Ellipsis, Link2, type LucideIcon } from 'lucide-react-native';
+import { Bookmark, ChevronLeft, Ellipsis, Link2, type LucideIcon } from 'lucide-react-native';
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -79,12 +79,22 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
           ) : (
             <View />
           )}
-          <CoverButton
-            icon={Ellipsis}
-            iconSize={icon.size.md}
-            accessibilityLabel={isMe ? 'Settings' : 'More options'}
-            onPress={more}
-          />
+          <View style={styles.coverButtonGroup}>
+            {isMe ? (
+              <CoverButton
+                icon={Bookmark}
+                iconSize={icon.size.md}
+                accessibilityLabel="Bookmarks"
+                onPress={() => router.push('/bookmarks')}
+              />
+            ) : null}
+            <CoverButton
+              icon={Ellipsis}
+              iconSize={icon.size.md}
+              accessibilityLabel={isMe ? 'Settings' : 'More options'}
+              onPress={more}
+            />
+          </View>
         </View>
       </View>
 
@@ -237,6 +247,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
+  coverButtonGroup: { flexDirection: 'row', gap: spacing[2] },
   coverButton: {
     width: touchTarget,
     height: touchTarget,

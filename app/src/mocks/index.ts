@@ -7,6 +7,7 @@ import type { Conversation, Message, User } from '@/lib/types';
 import { conversations, messagesByConversation } from './conversations';
 import { users } from './users';
 
+export { commentsForPost } from './comments';
 export { conversations, messagesByConversation } from './conversations';
 export { jobs } from './jobs';
 export { notifications } from './notifications';

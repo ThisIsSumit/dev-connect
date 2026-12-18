@@ -21,6 +21,7 @@ import type { Post } from '@/lib/types';
 import { useHasUnreadNotifications } from '../../notifications/api/notifications';
 import { useLocalPosts } from '../../post/api/posts';
 import { PostFailedBanner } from '../../post/components/post-failed-banner';
+import { usePostActions } from '../../post/hooks/use-post-actions';
 import { useCurrentUser } from '../../profile/api/profile';
 import { type FeedTab, useFeed, useNewPostsCount } from '../api/feed';
 import { colors, spacing } from '@/theme';
@@ -29,7 +30,6 @@ import { ComposerRow } from '../components/composer-row';
 import { FeedHeader } from '../components/feed-header';
 import { InlineError } from '../components/inline-error';
 import { NewPostsPill } from '../components/new-posts-pill';
-import { useLikes } from '../hooks/use-likes';
 
 const TABS: readonly UnderlineTab<FeedTab>[] = [
   { key: 'for-you', label: 'For you' },
@@ -48,7 +48,7 @@ const SKELETONS = 4;
 
 export default function FeedScreen() {
   const [tab, setTab] = useState<FeedTab>('for-you');
-  const { apply, toggle } = useLikes();
+  const { apply, cardProps } = usePostActions();
   const listRef = useRef<FlashListRef<Post>>(null);
 
   const feed = useFeed(tab);
@@ -99,7 +99,7 @@ export default function FeedScreen() {
           renderItem={({ item }) => (
             <PostCard
               post={item}
-              onLike={() => toggle(item)}
+              {...cardProps(item)}
               onAuthorPress={() =>
                 router.push({ pathname: '/user/[handle]', params: { handle: item.author.handle } })
               }

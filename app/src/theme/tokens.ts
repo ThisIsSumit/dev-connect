@@ -313,6 +313,14 @@ export const feed = {
   languageDot: 8,
 } as const satisfies { avatarSize: AvatarSize } & Record<string, unknown>;
 
+/** A comment under a post: a smaller avatar than the post's, the same 16px margins. */
+export const comment = {
+  avatarSize: 36,
+  paddingVertical: spacing[3],
+  /** Between the name row and the body. */
+  headerGap: spacing[0.5],
+} as const satisfies { avatarSize: AvatarSize } & Record<string, number>;
+
 /**
  * Loading placeholders (PostCardSkeleton): surface2 bars where text will be, fading between full
  * and `minOpacity`. Opacity only: no shimmer gradient (design rules).

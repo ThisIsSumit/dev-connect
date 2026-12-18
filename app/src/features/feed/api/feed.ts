@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { api, featureKey, useFeatureInfiniteQuery, useFeatureQuery } from '@/lib/api';
 import type { ISODateString, Page, Post } from '@/lib/types';
@@ -80,14 +80,4 @@ export function useNewPostsCount(tab: FeedTab, asOf: ISODateString | undefined, 
     refetchInterval: NEW_POSTS_POLL_MS,
   });
   return query.data ?? 0;
-}
-
-/** PUT /posts/:id/like to like, DELETE to unlike. Both idempotent; respond 204. */
-export function useLikePostMutation() {
-  return useMutation({
-    mutationFn: ({ postId, liked }: { postId: string; liked: boolean }) =>
-      liked
-        ? api.put<void>(`/posts/${encodeURIComponent(postId)}/like`)
-        : api.delete<void>(`/posts/${encodeURIComponent(postId)}/like`),
-  });
 }

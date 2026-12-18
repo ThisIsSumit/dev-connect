@@ -85,6 +85,15 @@ export type Post = {
   viewer?: { liked?: boolean; reposted?: boolean; bookmarked?: boolean };
 };
 
+/** A reply under a post. Threads read oldest first. */
+export type Comment = {
+  id: ID;
+  postId: ID;
+  author: User;
+  body: string;
+  createdAt: ISODateString;
+};
+
 // ── Discover ─────────────────────────────────────────────────────────────────
 
 /** A combination of technologies people are posting about, e.g. "Expo + tRPC + Drizzle". */

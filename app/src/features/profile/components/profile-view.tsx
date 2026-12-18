@@ -11,8 +11,8 @@ import { flattenPages } from '@/lib/api';
 import { withLocalPosts } from '@/lib/stores/local-posts';
 import { icon, spacing } from '@/theme';
 
-import { useLikes } from '../../feed/hooks/use-likes';
 import { useLocalPosts } from '../../post/api/posts';
+import { usePostActions } from '../../post/hooks/use-post-actions';
 import { useUserPosts, useUserRepos } from '../api/profile';
 import { ProfileHeader, type ProfileTab } from './profile-header';
 import { ProjectCard } from './project-card';
@@ -33,7 +33,7 @@ export type ProfileViewProps = {
 
 export function ProfileView({ user, isMe, asStackScreen }: ProfileViewProps) {
   const [tab, setTab] = useState<ProfileTab>('posts');
-  const { apply, toggle } = useLikes();
+  const { apply, cardProps } = usePostActions();
   const posts = useUserPosts(user.handle);
   const repos = useUserRepos(user.handle);
 
@@ -66,7 +66,7 @@ export function ProfileView({ user, isMe, asStackScreen }: ProfileViewProps) {
                   {index > 0 ? <Divider /> : null}
                   <PostCard
                     post={item.post}
-                    onLike={() => toggle(item.post)}
+                    {...cardProps(item.post)}
                     onAuthorPress={
                       item.post.author.id === user.id
                         ? undefined
