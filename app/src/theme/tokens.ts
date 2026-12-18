@@ -313,6 +313,18 @@ export const feed = {
   languageDot: 8,
 } as const satisfies { avatarSize: AvatarSize } & Record<string, unknown>;
 
+/**
+ * Loading placeholders (PostCardSkeleton): surface2 bars where text will be, fading between full
+ * and `minOpacity`. Opacity only: no shimmer gradient (design rules).
+ */
+export const skeleton = {
+  barHeight: 12,
+  minOpacity: 0.45,
+  pulseMs: 900,
+  /** Bar widths, as a share of the post's text column. */
+  widths: { name: '30%', handle: '22%', line: '100%', lastLine: '65%', actions: '55%' },
+} as const;
+
 /** Screen header row (wordmark/title + icon buttons). */
 export const header = {
   height: 56,

@@ -19,6 +19,7 @@ export { Divider, type DividerProps } from './divider';
 export { IconButton, type IconButtonProps } from './icon-button';
 export { ListRow, type ListRowProps } from './list-row';
 export { PostCard, type PostCardProps } from './post-card';
+export { PostCardSkeleton, type PostCardSkeletonProps } from './post-card-skeleton';
 export { RepoCard, type RepoCardProps } from './repo-card';
 export { Screen, type ScreenProps } from './screen';
 export { TabBar, type TabBarProps, type TabKey } from './tab-bar';

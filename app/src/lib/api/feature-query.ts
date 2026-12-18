@@ -39,6 +39,8 @@ type FeatureQuery<T> = {
   persist?: boolean;
   /** Live data only; mocks never go stale. Defaults to the client's 30 s. */
   staleTime?: number;
+  /** Live data only: refetch this often (ms) while the app is in the foreground. */
+  refetchInterval?: number;
 };
 
 /**
@@ -65,7 +67,11 @@ export function featureQueryOptions<T>({
 
 /** useQuery that reads mocks or the API depending on `USE_MOCKS[feature]`. */
 export function useFeatureQuery<T>(query: FeatureQuery<T>) {
-  return useQuery<T>({ ...featureQueryOptions(query), enabled: query.enabled });
+  return useQuery<T>({
+    ...featureQueryOptions(query),
+    enabled: query.enabled,
+    refetchInterval: USE_MOCKS[query.feature] ? false : query.refetchInterval,
+  });
 }
 
 type FeatureInfiniteQuery<TItem> = {
