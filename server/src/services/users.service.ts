@@ -116,6 +116,19 @@ export function getUserById(id: string, viewerId?: string): Promise<PublicUser |
   return findUser(eq(users.id, id), viewerId);
 }
 
+/** Several users at once, by id, for lists of posts. Missing ids are left out of the map. */
+export async function getUsersByIds(
+  ids: readonly string[],
+  viewerId?: string,
+): Promise<Map<string, PublicUser>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select(userColumns(viewerId))
+    .from(users)
+    .where(inArray(users.id, [...ids]));
+  return new Map(rows.map((row) => [row.id, toPublicUser(row)]));
+}
+
 /** `handle` is matched lowercase, as handles are stored. */
 export function getUserByHandle(handle: string, viewerId?: string): Promise<PublicUser | null> {
   return findUser(eq(users.handle, handle.toLowerCase()), viewerId);

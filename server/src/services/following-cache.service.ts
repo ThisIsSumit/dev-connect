@@ -1,0 +1,179 @@
+import { and, eq, lt } from 'drizzle-orm';
+
+import { db } from '../db/client.js';
+import { follows, posts, users } from '../db/schema/index.js';
+import { logger } from '../lib/logger.js';
+import {
+  exactCreatedAt,
+  keyMicros,
+  microsToIso,
+  newestFirst,
+  type PostKey,
+} from '../lib/post-cursor.js';
+import { redis } from '../lib/redis.js';
+
+/**
+ * The Following feed's per-user cache: a Redis sorted set of post ids scored by created_at in
+ * microseconds, so a page is a range query from the cursor down.
+ *
+ * - Authors with fewer than FANOUT_MAX_FOLLOWERS followers push each new post into every
+ *   follower's cache (fan-out on write).
+ * - Posts by bigger authors never go into caches; the feed reads them from Postgres and merges
+ *   them in (merge on read), so one post doesn't mean 100,000 writes.
+ * - A cache is built from Postgres the first time it's read, keeps the newest FOLLOWING_CACHE_SIZE
+ *   posts and expires CACHE_TTL_SECONDS after its last read, so inactive users cost nothing.
+ *   Future follow/unfollow routes should delete the follower's key (followingCacheKey) so it rebuilds.
+ */
+export const FANOUT_MAX_FOLLOWERS = 5_000;
+export const FOLLOWING_CACHE_SIZE = 800;
+const CACHE_TTL_SECONDS = 24 * 60 * 60;
+
+/**
+ * Scored -inf, so it sorts below every post. It keeps the key alive for people whose follows
+ * haven't posted anything (Redis drops empty sets), which tells fan-out the cache is built.
+ */
+const SENTINEL = '~';
+
+export const followingCacheKey = (userId: string) => `feed:following:${userId}`;
+
+/**
+ * Adds a post to a cache that already exists and trims it to ARGV[3] posts, keeping the sentinel
+ * (rank 0). Missing caches are skipped: they're built with the post when next read.
+ */
+const ADD_IF_CACHED = `
+if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2])
+local size = redis.call('ZCARD', KEYS[1])
+local keep = tonumber(ARGV[3]) + 1
+if size > keep then redis.call('ZREMRANGEBYRANK', KEYS[1], 1, size - keep) end
+return 1`;
+
+/**
+ * Fan-out on write: puts a new post into its author's followers' caches. Runs after the post is
+ * saved and never throws; a failure only means those followers see it when their cache rebuilds.
+ */
+export async function fanOutPost(post: {
+  id: string;
+  authorId: string;
+  createdAt: Date;
+}): Promise<void> {
+  try {
+    const [author] = await db
+      .select({ followers: users.followersCount })
+      .from(users)
+      .where(eq(users.id, post.authorId));
+    if (!author || author.followers === 0 || author.followers >= FANOUT_MAX_FOLLOWERS) return;
+
+    const followers = await db
+      .select({ id: follows.followerId })
+      .from(follows)
+      .where(eq(follows.followeeId, post.authorId));
+    const score = keyMicros(post.createdAt.toISOString());
+    const pipeline = redis.pipeline();
+    for (const follower of followers) {
+      pipeline.eval(
+        ADD_IF_CACHED,
+        1,
+        followingCacheKey(follower.id),
+        score,
+        post.id,
+        FOLLOWING_CACHE_SIZE,
+      );
+    }
+    await pipeline.exec();
+  } catch (err) {
+    logger.warn({ err, postId: post.id }, 'Following feed fan-out failed');
+  }
+}
+
+/** The newest posts by the people `userId` follows who are small enough to fan out. */
+function smallAuthorPosts(userId: string, limit: number): Promise<PostKey[]> {
+  return db
+    .select({ id: posts.id, at: exactCreatedAt })
+    .from(posts)
+    .innerJoin(follows, eq(follows.followeeId, posts.authorId))
+    .innerJoin(users, eq(users.id, posts.authorId))
+    .where(and(eq(follows.followerId, userId), lt(users.followersCount, FANOUT_MAX_FOLLOWERS)))
+    .orderBy(...newestFirst)
+    .limit(limit);
+}
+
+async function buildCache(userId: string): Promise<void> {
+  const keys = await smallAuthorPosts(userId, FOLLOWING_CACHE_SIZE);
+  const key = followingCacheKey(userId);
+  const members = keys.flatMap((k) => [keyMicros(k.at), k.id]);
+  // A post fanned out between the query and this write is lost for this cache only, until it
+  // expires and rebuilds.
+  await redis
+    .multi()
+    .del(key)
+    .zadd(key, '-inf', SENTINEL, ...members)
+    .expire(key, CACHE_TTL_SECONDS)
+    .exec();
+}
+
+export interface CachedFollowing {
+  /** Up to `limit` posts older than the cursor, newest first. */
+  keys: PostKey[];
+  /**
+   * The cache holds every post by small authors (it never filled up and was trimmed), so running
+   * out of keys means there are no more. Otherwise older posts must come from Postgres.
+   */
+  complete: boolean;
+}
+
+const toKeys = (reply: string[]): PostKey[] => {
+  const keys: PostKey[] = [];
+  for (let i = 0; i + 1 < reply.length; i += 2) {
+    const id = reply[i];
+    if (id && id !== SENTINEL) keys.push({ id, at: microsToIso(Number(reply[i + 1])) });
+  }
+  return keys;
+};
+
+/**
+ * Reads up to `limit` cached posts older than `after`, building the cache first if needed. Null
+ * when Redis can't be used, so the caller falls back to Postgres.
+ */
+export async function readFollowingCache(
+  userId: string,
+  after: PostKey | null,
+  limit: number,
+): Promise<CachedFollowing | null> {
+  const key = followingCacheKey(userId);
+  try {
+    if (!(await redis.exists(key))) await buildCache(userId);
+
+    let keys: PostKey[];
+    if (after) {
+      const micros = keyMicros(after.at);
+      // Same microsecond as the cursor: only ids below the cursor's (rare, so fetched separately).
+      const ties = toKeys(
+        await redis.zrange(key, micros, micros, 'BYSCORE', 'REV', 'WITHSCORES'),
+      ).filter((k) => k.id < after.id);
+      const older = toKeys(
+        await redis.zrange(
+          key,
+          `(${micros}`,
+          '-inf',
+          'BYSCORE',
+          'REV',
+          'LIMIT',
+          0,
+          limit,
+          'WITHSCORES',
+        ),
+      );
+      keys = [...ties, ...older].slice(0, limit);
+    } else {
+      keys = toKeys(
+        await redis.zrange(key, '+inf', '-inf', 'BYSCORE', 'REV', 'LIMIT', 0, limit, 'WITHSCORES'),
+      );
+    }
+    const [size] = await Promise.all([redis.zcard(key), redis.expire(key, CACHE_TTL_SECONDS)]);
+    return { keys, complete: size - 1 < FOLLOWING_CACHE_SIZE };
+  } catch (err) {
+    logger.warn({ err }, 'Following feed cache unavailable; reading from Postgres');
+    return null;
+  }
+}

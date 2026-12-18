@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
 import { createdAt, textArray } from './columns.js';
 
@@ -22,6 +22,12 @@ export const users = pgTable(
     skills: textArray(),
     openToWork: boolean().notNull().default(false),
     avatarColor: text({ enum: AVATAR_COLORS }),
+    /**
+     * How many people follow them. Kept in step with `follows` by a trigger (migration
+     * 0004_followers_count_trigger), never written by the app. The Following feed reads it to
+     * decide between fan-out on write and merge on read.
+     */
+    followersCount: integer().notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [

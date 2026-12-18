@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
 import { qualified } from '../db/qualified.js';
@@ -14,9 +14,17 @@ import {
 import type { Repo } from '../db/schema/posts.js';
 import type { CodeLanguage } from '../lib/code-languages.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
+import {
+  decodePostCursor,
+  encodePostCursor,
+  exactCreatedAt,
+  newestFirst,
+  olderThan,
+} from '../lib/post-cursor.js';
 import { checkPostImageUrl } from '../lib/post-images.js';
+import { fanOutPost } from './following-cache.service.js';
 import { fetchGitHubRepo } from './github-repos.service.js';
-import { getUserById, type PublicUser } from './users.service.js';
+import { getUserById, getUsersByIds, type PublicUser } from './users.service.js';
 
 /** The app's `PostAttachment`. */
 export type PostAttachment =
@@ -59,6 +67,7 @@ const viewerHas = (
 /** A post row with its counts and the viewer's state, as toPublicPost reads it. */
 const postColumns = (viewerId: string | undefined) => ({
   post: posts,
+  at: exactCreatedAt,
   likes: countOf(likes),
   comments: commentCount,
   reposts: countOf(reposts),
@@ -124,18 +133,26 @@ function toPublicPost(r: PostRowWithStats, author: PublicUser): PublicPost {
   };
 }
 
-/** Keyset cursor: the last post's created_at and id, so new posts never shift a page. */
-function encodeCursor(row: { createdAt: Date; id: string }): string {
-  return Buffer.from(`${row.createdAt.toISOString()}|${row.id}`).toString('base64url');
-}
-
-function decodeCursor(cursor: string): { createdAt: Date; id: string } {
-  const [iso, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
-  const createdAt = new Date(iso ?? '');
-  if (!id || !/^[0-9a-f-]{36}$/i.test(id) || Number.isNaN(createdAt.getTime())) {
-    throw badRequest('That cursor is not valid. Start from the first page.', 'INVALID_CURSOR');
-  }
-  return { createdAt, id };
+/**
+ * Posts by id, in the order given, with their authors as the viewer sees them. Ids that no longer
+ * exist (deleted posts still in a feed cache) are left out.
+ */
+export async function loadPostsByIds(
+  ids: readonly string[],
+  viewerId?: string,
+): Promise<PublicPost[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select(postColumns(viewerId))
+    .from(posts)
+    .where(inArray(posts.id, [...ids]));
+  const authors = await getUsersByIds([...new Set(rows.map((r) => r.post.authorId))], viewerId);
+  const byId = new Map(rows.map((r) => [r.post.id, r]));
+  return ids.flatMap((id) => {
+    const row = byId.get(id);
+    const author = row && authors.get(row.post.authorId);
+    return row && author ? [toPublicPost(row, author)] : [];
+  });
 }
 
 /**
@@ -146,22 +163,12 @@ export async function listPostsByAuthor(
   author: PublicUser,
   options: { viewerId?: string; cursor?: string; limit: number },
 ): Promise<Page<PublicPost>> {
-  const after = options.cursor ? decodeCursor(options.cursor) : null;
+  const after = options.cursor ? decodePostCursor(options.cursor) : null;
   const rows = await db
     .select(postColumns(options.viewerId))
     .from(posts)
-    .where(
-      and(
-        eq(posts.authorId, author.id),
-        after
-          ? or(
-              lt(posts.createdAt, after.createdAt),
-              and(eq(posts.createdAt, after.createdAt), lt(posts.id, after.id)),
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(desc(posts.createdAt), desc(posts.id))
+    .where(and(eq(posts.authorId, author.id), after ? olderThan(after) : undefined))
+    .orderBy(...newestFirst)
     // One extra row says whether there's another page.
     .limit(options.limit + 1);
 
@@ -169,7 +176,10 @@ export async function listPostsByAuthor(
   const last = page.at(-1);
   return {
     items: page.map((r) => toPublicPost(r, author)),
-    nextCursor: rows.length > options.limit && last ? encodeCursor(last.post) : null,
+    nextCursor:
+      rows.length > options.limit && last
+        ? encodePostCursor({ at: last.at, id: last.post.id })
+        : null,
   };
 }
 
@@ -216,7 +226,10 @@ async function attachmentColumns(
   }
 }
 
-/** Creates a post by `author` and returns it as the feed shows it. */
+/**
+ * Creates a post by `author` and returns it as the feed shows it. Followers' Following caches are
+ * updated after it returns (fan-out on write), so posting never waits on Redis.
+ */
 export async function createPost(
   author: { id: string; firebaseUid: string },
   input: NewPost,
@@ -224,11 +237,14 @@ export async function createPost(
   const columns = await attachmentColumns(input.attachment, author.firebaseUid);
   const [row] = await db
     .insert(posts)
+    // Set here rather than by now(), at millisecond precision, so the Redis score made from this
+    // Date matches the stored value exactly.
     .values({
       authorId: author.id,
       kind: 'post',
       body: input.body,
       tags: input.tags,
+      createdAt: new Date(),
       ...columns,
     })
     .returning();
@@ -236,6 +252,7 @@ export async function createPost(
   const user = await getUserById(author.id, author.id);
   if (!user) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');
 
+  void fanOutPost({ id: row.id, authorId: row.authorId, createdAt: row.createdAt });
   return toPublicPost(
     {
       post: row,

@@ -22,6 +22,20 @@
       "when": 1797564341796,
       "tag": "0002_profile_projects_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797592645163,
+      "tag": "0003_users_followers_count",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797592650241,
+      "tag": "0004_followers_count_trigger",
+      "breakpoints": true
     }
   ]
 }
