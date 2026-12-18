@@ -47,8 +47,8 @@ export const bookmarks = pgTable(
   (t) => [
     primaryKey({ columns: [t.userId, t.postId] }),
     index('bookmarks_post_idx').on(t.postId),
-    // The user's saved posts, most recently saved first.
-    index('bookmarks_user_created_at_idx').on(t.userId, t.createdAt),
+    // The user's saved posts, most recently saved first; post_id breaks ties for the cursor.
+    index('bookmarks_user_created_at_idx').on(t.userId, t.createdAt, t.postId),
   ],
 );
 
@@ -73,8 +73,8 @@ export const comments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // A post's thread, oldest first; also comment counts.
-    index('comments_post_created_at_idx').on(t.postId, t.createdAt),
+    // A post's thread, oldest first (id breaks ties for the cursor); also comment counts.
+    index('comments_post_created_at_idx').on(t.postId, t.createdAt, t.id),
     index('comments_author_idx').on(t.authorId),
     check('comments_body_not_empty', sql`length(trim(${t.body})) > 0`),
   ],

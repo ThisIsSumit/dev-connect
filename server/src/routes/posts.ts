@@ -5,7 +5,13 @@ import { CODE_LANGUAGES } from '../lib/code-languages.js';
 import { currentProfile, currentUser, requireAuth } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rate-limit.js';
 import { validate, validated } from '../middleware/validate.js';
-import { createPost } from '../services/posts.service.js';
+import {
+  createComment,
+  listComments,
+  REACTIONS,
+  setReaction,
+} from '../services/post-engagement.service.js';
+import { createPost, getPost } from '../services/posts.service.js';
 import { githubOwnerSchema, githubRepoNameSchema } from './github.js';
 
 export const postsRouter = Router();
@@ -14,6 +20,10 @@ export const POST_MAX_LENGTH = 500;
 export const MAX_TAGS = 5;
 export const CODE_MAX_LENGTH = 5_000;
 export const POSTS_PER_MINUTE = 10;
+export const COMMENT_MAX_LENGTH = 500;
+export const COMMENTS_PER_MINUTE = 20;
+/** Likes, reposts and bookmarks together: generous, it only stops scripts hammering the API. */
+export const REACTIONS_PER_MINUTE = 120;
 
 /** `#Rust`, ` rust ` → `rust`. Letters, digits and `+ # . -` (c++, c#, next.js, react-native). */
 export const tagSchema = z
@@ -94,5 +104,81 @@ postsRouter.post(
       body,
     );
     res.status(201).set('Cache-Control', 'no-store').json(post);
+  },
+);
+
+const postIdSchema = { params: z.object({ id: z.guid('not a post id') }) };
+const commentsPageSchema = {
+  ...postIdSchema,
+  query: z.object({ cursor: z.string().max(300).optional() }),
+};
+const newCommentSchema = {
+  ...postIdSchema,
+  body: z.strictObject({
+    body: z.string().trim().min(1, 'write something').max(COMMENT_MAX_LENGTH),
+  }),
+};
+
+/** One post as the viewer sees it, for the post screen. 404 POST_NOT_FOUND. */
+postsRouter.get('/:id', requireAuth(), validate(postIdSchema), async (req, res) => {
+  const { params } = validated(res, postIdSchema);
+  res
+    .set('Cache-Control', 'private, no-store')
+    .json(await getPost(params.id, currentProfile(req).id));
+});
+
+const reactionLimit = rateLimit({
+  name: 'reactions',
+  limit: REACTIONS_PER_MINUTE,
+  windowSeconds: 60,
+  key: (req) => currentProfile(req).id,
+});
+
+/**
+ * POST /posts/:id/like (repost, bookmark) turns it on, DELETE turns it off. Both are idempotent and
+ * answer `{ active, count }`: the viewer's state and the post's new count. 404 POST_NOT_FOUND.
+ */
+for (const reaction of REACTIONS) {
+  for (const active of [true, false]) {
+    postsRouter[active ? 'post' : 'delete'](
+      `/:id/${reaction}`,
+      requireAuth(),
+      reactionLimit,
+      validate(postIdSchema),
+      async (req, res) => {
+        const { params } = validated(res, postIdSchema);
+        res
+          .set('Cache-Control', 'no-store')
+          .json(await setReaction(reaction, currentProfile(req).id, params.id, active));
+      },
+    );
+  }
+}
+
+/** A post's comments, oldest first, 20 a page: `{ items, nextCursor }`. 404 POST_NOT_FOUND. */
+postsRouter.get('/:id/comments', requireAuth(), validate(commentsPageSchema), async (req, res) => {
+  const { params, query } = validated(res, commentsPageSchema);
+  res
+    .set('Cache-Control', 'private, no-store')
+    .json(
+      await listComments(params.id, { viewerId: currentProfile(req).id, cursor: query.cursor }),
+    );
+});
+
+/** Adds a comment: 201 with it. Limited to COMMENTS_PER_MINUTE per user. 404 POST_NOT_FOUND. */
+postsRouter.post(
+  '/:id/comments',
+  requireAuth(),
+  rateLimit({
+    name: 'comments',
+    limit: COMMENTS_PER_MINUTE,
+    windowSeconds: 60,
+    key: (req) => currentProfile(req).id,
+  }),
+  validate(newCommentSchema),
+  async (req, res) => {
+    const { params, body } = validated(res, newCommentSchema);
+    const comment = await createComment(params.id, currentProfile(req).id, body.body);
+    res.status(201).set('Cache-Control', 'no-store').json(comment);
   },
 );

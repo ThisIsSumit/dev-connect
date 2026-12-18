@@ -5,6 +5,7 @@ import { qualified } from '../db/qualified.js';
 import { follows, posts, users } from '../db/schema/index.js';
 import { AppError, conflict } from '../lib/errors.js';
 import { isReservedHandle } from '../lib/handles.js';
+import { postgresError } from '../lib/postgres-error.js';
 
 export interface AuthProfile {
   id: string;
@@ -157,21 +158,6 @@ export async function checkHandle(handle: string): Promise<HandleAvailability> {
 const handleTaken = () => conflict('That handle is taken. Try another.', 'HANDLE_TAKEN');
 const handleReserved = () =>
   conflict("That handle isn't available. Try another.", 'HANDLE_RESERVED');
-
-/** The Postgres error behind a failed query (Drizzle wraps it in `cause`). */
-function postgresError(err: unknown): { code?: string; constraint?: string } | null {
-  for (let e: unknown = err, depth = 0; e && depth < 5; depth++) {
-    const candidate = e as { code?: unknown; constraint?: unknown; cause?: unknown };
-    if (typeof candidate.code === 'string' && /^[0-9A-Z]{5}$/.test(candidate.code)) {
-      return {
-        code: candidate.code,
-        constraint: typeof candidate.constraint === 'string' ? candidate.constraint : undefined,
-      };
-    }
-    e = candidate.cause;
-  }
-  return null;
-}
 
 /** Turns a unique violation on handle or Firebase uid into a 409; anything else is rethrown. */
 function rethrowUniqueViolation(err: unknown): never {

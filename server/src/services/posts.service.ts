@@ -267,3 +267,12 @@ export async function createPost(
     user,
   );
 }
+
+export const postNotFound = () => notFound('That post no longer exists', 'POST_NOT_FOUND');
+
+/** One post as the viewer sees it; 404 POST_NOT_FOUND when it doesn't exist. */
+export async function getPost(id: string, viewerId?: string): Promise<PublicPost> {
+  const [post] = await loadPostsByIds([id], viewerId);
+  if (!post) throw postNotFound();
+  return post;
+}
