@@ -1,10 +1,12 @@
 import { Router } from 'express';
 
 import { authRouter } from './auth.js';
+import { githubRouter } from './github.js';
 import { handlesRouter } from './handles.js';
 import { healthRouter } from './health.js';
 import { meRouter } from './me.js';
 import { onboardingRouter } from './onboarding.js';
+import { postsRouter } from './posts.js';
 import { uploadsRouter } from './uploads.js';
 import { usersRouter } from './users.js';
 
@@ -17,4 +19,6 @@ router.use('/me', meRouter);
 router.use('/users', usersRouter);
 router.use('/handles', handlesRouter);
 router.use('/onboarding', onboardingRouter);
+router.use('/posts', postsRouter);
+router.use('/github', githubRouter);
 router.use('/uploads', uploadsRouter);

@@ -46,6 +46,11 @@ export const envSchema = z
     GITHUB_CLIENT_ID: optionalString,
     GITHUB_CLIENT_SECRET: optionalString,
     /**
+     * Optional token for GitHub's REST API (repo cards on posts). Without one GitHub allows 60
+     * lookups an hour per server IP; with any personal access token (no scopes needed), 5,000.
+     */
+    GITHUB_API_TOKEN: optionalString,
+    /**
      * Cloudinary account for post images (Cloudinary console > Dashboard). The API signs each
      * upload into the poster's own folder; the secret never leaves the server. Set all three or
      * none. Unset: image uploads and image posts answer 503 IMAGES_NOT_CONFIGURED.

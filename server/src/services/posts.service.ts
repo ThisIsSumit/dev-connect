@@ -2,10 +2,21 @@ import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
 import { qualified } from '../db/qualified.js';
-import { bookmarks, comments, likes, type PostRow, posts, reposts } from '../db/schema/index.js';
+import {
+  bookmarks,
+  comments,
+  likes,
+  type NewPostRow,
+  type PostRow,
+  posts,
+  reposts,
+} from '../db/schema/index.js';
 import type { Repo } from '../db/schema/posts.js';
-import { badRequest } from '../lib/errors.js';
-import type { PublicUser } from './users.service.js';
+import type { CodeLanguage } from '../lib/code-languages.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
+import { checkPostImageUrl } from '../lib/post-images.js';
+import { fetchGitHubRepo } from './github-repos.service.js';
+import { getUserById, type PublicUser } from './users.service.js';
 
 /** The app's `PostAttachment`. */
 export type PostAttachment =
@@ -45,6 +56,29 @@ const viewerHas = (
     ? sql<boolean>`exists(select 1 from ${table} where ${qualified(table, 'post_id')} = ${postId} and ${qualified(table, 'user_id')} = ${viewerId})`
     : sql<null>`null`;
 
+/** A post row with its counts and the viewer's state, as toPublicPost reads it. */
+const postColumns = (viewerId: string | undefined) => ({
+  post: posts,
+  likes: countOf(likes),
+  comments: commentCount,
+  reposts: countOf(reposts),
+  bookmarks: countOf(bookmarks),
+  liked: viewerHas(likes, viewerId),
+  reposted: viewerHas(reposts, viewerId),
+  bookmarked: viewerHas(bookmarks, viewerId),
+});
+
+type PostRowWithStats = {
+  post: PostRow;
+  likes: number;
+  comments: number;
+  reposts: number;
+  bookmarks: number;
+  liked: boolean | null;
+  reposted: boolean | null;
+  bookmarked: boolean | null;
+};
+
 function attachmentOf(row: PostRow): PostAttachment | undefined {
   if (row.code !== null && row.codeLang !== null) {
     return {
@@ -64,6 +98,30 @@ function attachmentOf(row: PostRow): PostAttachment | undefined {
     };
   }
   return undefined;
+}
+
+function toPublicPost(r: PostRowWithStats, author: PublicUser): PublicPost {
+  const attachment = attachmentOf(r.post);
+  return {
+    id: r.post.id,
+    author,
+    kind: r.post.kind,
+    createdAt: r.post.createdAt.toISOString(),
+    ...(r.post.status ? { status: r.post.status } : {}),
+    body: r.post.body,
+    ...(attachment ? { attachment } : {}),
+    tags: r.post.tags,
+    stats: { likes: r.likes, comments: r.comments, reposts: r.reposts, bookmarks: r.bookmarks },
+    ...(r.liked === null
+      ? {}
+      : {
+          viewer: {
+            liked: r.liked,
+            reposted: Boolean(r.reposted),
+            bookmarked: Boolean(r.bookmarked),
+          },
+        }),
+  };
 }
 
 /** Keyset cursor: the last post's created_at and id, so new posts never shift a page. */
@@ -90,16 +148,7 @@ export async function listPostsByAuthor(
 ): Promise<Page<PublicPost>> {
   const after = options.cursor ? decodeCursor(options.cursor) : null;
   const rows = await db
-    .select({
-      post: posts,
-      likes: countOf(likes),
-      comments: commentCount,
-      reposts: countOf(reposts),
-      bookmarks: countOf(bookmarks),
-      liked: viewerHas(likes, options.viewerId),
-      reposted: viewerHas(reposts, options.viewerId),
-      bookmarked: viewerHas(bookmarks, options.viewerId),
-    })
+    .select(postColumns(options.viewerId))
     .from(posts)
     .where(
       and(
@@ -119,29 +168,85 @@ export async function listPostsByAuthor(
   const page = rows.slice(0, options.limit);
   const last = page.at(-1);
   return {
-    items: page.map((r) => {
-      const attachment = attachmentOf(r.post);
-      return {
-        id: r.post.id,
-        author,
-        kind: r.post.kind,
-        createdAt: r.post.createdAt.toISOString(),
-        ...(r.post.status ? { status: r.post.status } : {}),
-        body: r.post.body,
-        ...(attachment ? { attachment } : {}),
-        tags: r.post.tags,
-        stats: { likes: r.likes, comments: r.comments, reposts: r.reposts, bookmarks: r.bookmarks },
-        ...(r.liked === null
-          ? {}
-          : {
-              viewer: {
-                liked: r.liked,
-                reposted: Boolean(r.reposted),
-                bookmarked: Boolean(r.bookmarked),
-              },
-            }),
-      };
-    }),
+    items: page.map((r) => toPublicPost(r, author)),
     nextCursor: rows.length > options.limit && last ? encodeCursor(last.post) : null,
   };
+}
+
+/** What the composer sends (validated by the route). */
+export interface NewPost {
+  body: string;
+  tags: string[];
+  attachment?:
+    | { type: 'code'; language: CodeLanguage; filename?: string; code: string }
+    | { type: 'image'; url: string; alt: string; aspectRatio: number }
+    | { type: 'repo'; owner: string; name: string };
+}
+
+async function attachmentColumns(
+  attachment: NewPost['attachment'],
+  firebaseUid: string,
+): Promise<Partial<NewPostRow>> {
+  switch (attachment?.type) {
+    case undefined:
+      return {};
+    case 'code':
+      return {
+        code: attachment.code,
+        codeLang: attachment.language,
+        codeFilename: attachment.filename ?? null,
+      };
+    case 'image': {
+      const check = checkPostImageUrl(attachment.url, firebaseUid);
+      if (check === 'not-configured') {
+        throw new AppError(503, 'IMAGES_NOT_CONFIGURED', "Images can't be posted yet");
+      }
+      if (check === 'not-allowed') {
+        throw badRequest('Upload the image from the app, then post it', 'IMAGE_URL_INVALID');
+      }
+      return {
+        imageUrl: attachment.url,
+        imageAlt: attachment.alt,
+        imageAspectRatio: attachment.aspectRatio,
+      };
+    }
+    case 'repo':
+      // Looked up here, not taken from the client, so the card shows what GitHub says.
+      return { repo: await fetchGitHubRepo(attachment.owner, attachment.name) };
+  }
+}
+
+/** Creates a post by `author` and returns it as the feed shows it. */
+export async function createPost(
+  author: { id: string; firebaseUid: string },
+  input: NewPost,
+): Promise<PublicPost> {
+  const columns = await attachmentColumns(input.attachment, author.firebaseUid);
+  const [row] = await db
+    .insert(posts)
+    .values({
+      authorId: author.id,
+      kind: 'post',
+      body: input.body,
+      tags: input.tags,
+      ...columns,
+    })
+    .returning();
+  if (!row) throw new Error('Insert into posts returned no row');
+  const user = await getUserById(author.id, author.id);
+  if (!user) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');
+
+  return toPublicPost(
+    {
+      post: row,
+      likes: 0,
+      comments: 0,
+      reposts: 0,
+      bookmarks: 0,
+      liked: false,
+      reposted: false,
+      bookmarked: false,
+    },
+    user,
+  );
 }
