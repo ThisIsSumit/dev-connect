@@ -5,6 +5,7 @@ import { handlesRouter } from './handles.js';
 import { healthRouter } from './health.js';
 import { meRouter } from './me.js';
 import { onboardingRouter } from './onboarding.js';
+import { uploadsRouter } from './uploads.js';
 import { usersRouter } from './users.js';
 
 /** Every route the API serves. Mount new feature routers here. */
@@ -16,3 +17,4 @@ router.use('/me', meRouter);
 router.use('/users', usersRouter);
 router.use('/handles', handlesRouter);
 router.use('/onboarding', onboardingRouter);
+router.use('/uploads', uploadsRouter);

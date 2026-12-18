@@ -39,6 +39,22 @@ describe('envSchema', () => {
     expect(envSchema.safeParse(valid).success).toBe(true);
   });
 
+  it('needs the three Cloudinary keys together', () => {
+    const partial = envSchema.safeParse({ ...valid, CLOUDINARY_CLOUD_NAME: 'demo' });
+    expect(partial.success).toBe(false);
+    if (!partial.success) {
+      const message = formatEnvError(partial.error);
+      expect(message).toContain('CLOUDINARY_API_KEY');
+      expect(message).toContain('CLOUDINARY_API_SECRET');
+    }
+    const all = {
+      CLOUDINARY_CLOUD_NAME: 'demo',
+      CLOUDINARY_API_KEY: '1',
+      CLOUDINARY_API_SECRET: 's',
+    };
+    expect(envSchema.safeParse({ ...valid, ...all }).success).toBe(true);
+  });
+
   it('requires Firebase and forbids the emulator in production', () => {
     const missing = envSchema.safeParse({ ...valid, NODE_ENV: 'production' });
     expect(missing.success).toBe(false);

@@ -45,6 +45,14 @@ export const envSchema = z
      */
     GITHUB_CLIENT_ID: optionalString,
     GITHUB_CLIENT_SECRET: optionalString,
+    /**
+     * Cloudinary account for post images (Cloudinary console > Dashboard). The API signs each
+     * upload into the poster's own folder; the secret never leaves the server. Set all three or
+     * none. Unset: image uploads and image posts answer 503 IMAGES_NOT_CONFIGURED.
+     */
+    CLOUDINARY_CLOUD_NAME: optionalString,
+    CLOUDINARY_API_KEY: optionalString,
+    CLOUDINARY_API_SECRET: optionalString,
   })
   .superRefine((env, ctx) => {
     if (Boolean(env.GITHUB_CLIENT_ID) !== Boolean(env.GITHUB_CLIENT_SECRET)) {
@@ -53,6 +61,21 @@ export const envSchema = z
         path: [env.GITHUB_CLIENT_ID ? 'GITHUB_CLIENT_SECRET' : 'GITHUB_CLIENT_ID'],
         message: 'set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET together',
       });
+    }
+    const cloudinary = [
+      'CLOUDINARY_CLOUD_NAME',
+      'CLOUDINARY_API_KEY',
+      'CLOUDINARY_API_SECRET',
+    ] as const;
+    if (cloudinary.some((key) => env[key]) && !cloudinary.every((key) => env[key])) {
+      for (const key of cloudinary.filter((key) => !env[key])) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message:
+            'set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET together',
+        });
+      }
     }
     if (env.NODE_ENV !== 'production') return;
     if (!env.FIREBASE_PROJECT_ID) {
