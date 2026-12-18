@@ -1,0 +1,206 @@
+import { Router } from 'express';
+import { z } from 'zod';
+
+import { isTimeZone } from '../lib/activity.js';
+import { conflict, notFound } from '../lib/errors.js';
+import { handleLookupSchema, handleSchema } from '../lib/handles.js';
+import { currentProfile, currentUser, optionalAuth, requireAuth } from '../middleware/auth.js';
+import { validate, validated } from '../middleware/validate.js';
+import { getActivity } from '../services/activity.service.js';
+import { listPostsByAuthor } from '../services/posts.service.js';
+import { listProjects } from '../services/projects.service.js';
+import {
+  getNotificationSettings,
+  NOTIFICATION_KINDS,
+  type NotificationKind,
+  updateNotificationSettings,
+} from '../services/settings.service.js';
+import {
+  createProfile,
+  deleteProfile,
+  getUserByHandle,
+  getUserById,
+  type PublicUser,
+  updateProfile,
+} from '../services/users.service.js';
+
+export const usersRouter = Router();
+
+export const MIN_SKILLS = 3;
+export const MAX_SKILLS = 30;
+
+/** Trimmed skill names, duplicates (any case) dropped, keeping the first spelling. */
+const skillsSchema = z
+  .array(z.string().trim().min(1).max(32))
+  .max(MAX_SKILLS)
+  .transform((skills) => {
+    const seen = new Set<string>();
+    return skills.filter((s) => {
+      const key = s.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  })
+  .pipe(z.array(z.string()).min(MIN_SKILLS, `pick at least ${MIN_SKILLS} skills`));
+
+const nameSchema = z.string().trim().min(1).max(50);
+const headlineSchema = z.string().trim().max(120);
+/** Optional profile text: an empty string clears it (stored as null). */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((s) => s || null)
+    .nullable();
+
+const createProfileSchema = {
+  body: z.object({
+    handle: handleSchema,
+    name: nameSchema,
+    headline: headlineSchema.default(''),
+    skills: skillsSchema,
+    openToWork: z.boolean().default(false),
+    /** Handles to follow straight away (onboarding's suggestions). */
+    follow: z.array(handleLookupSchema).max(20).default([]),
+  }),
+};
+
+const updateProfileSchema = {
+  body: z
+    .strictObject({
+      handle: handleSchema,
+      name: nameSchema,
+      headline: headlineSchema,
+      bio: optionalText(280),
+      location: optionalText(60),
+      website: optionalText(200),
+      skills: skillsSchema,
+      openToWork: z.boolean(),
+    })
+    .partial()
+    .refine((changes) => Object.keys(changes).length > 0, 'send at least one field to change'),
+};
+
+const handleParams = { params: z.object({ handle: handleLookupSchema }) };
+
+export const POSTS_PAGE_SIZE = 20;
+const postsSchema = {
+  ...handleParams,
+  query: z.object({
+    cursor: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(POSTS_PAGE_SIZE),
+  }),
+};
+
+const activitySchema = {
+  ...handleParams,
+  query: z.object({
+    /** IANA time zone the days are counted in, e.g. `Asia/Kolkata`. */
+    tz: z.string().max(64).refine(isTimeZone, 'not a known time zone').default('UTC'),
+  }),
+};
+
+const settingsSchema = {
+  body: z
+    .strictObject(
+      Object.fromEntries(NOTIFICATION_KINDS.map((k) => [k, z.boolean()])) as Record<
+        NotificationKind,
+        z.ZodBoolean
+      >,
+    )
+    .partial()
+    .refine((changes) => Object.keys(changes).length > 0, 'send at least one setting to change'),
+};
+
+async function findUser(handle: string, viewerId?: string): Promise<PublicUser> {
+  const user = await getUserByHandle(handle, viewerId);
+  if (!user) throw notFound(`No one has the handle @${handle}`, 'USER_NOT_FOUND');
+  return user;
+}
+
+/**
+ * The last step of onboarding: creates the signed-in account's profile. 201 User.
+ * 409 PROFILE_EXISTS, HANDLE_TAKEN or HANDLE_RESERVED.
+ */
+usersRouter.post(
+  '/me',
+  requireAuth({ profile: false }),
+  validate(createProfileSchema),
+  async (req, res) => {
+    const user = currentUser(req);
+    if (user.profile) throw conflict('You already have a profile', 'PROFILE_EXISTS');
+    const { body } = validated(res, createProfileSchema);
+    const profile = await createProfile(user.uid, body);
+    res.status(201).set('Cache-Control', 'no-store').json(profile);
+  },
+);
+
+/** The signed-in user's profile. 403 PROFILE_REQUIRED before onboarding (the app's cue for it). */
+usersRouter.get('/me', requireAuth(), async (req, res) => {
+  const { id } = currentProfile(req);
+  const profile = await getUserById(id, id);
+  if (!profile) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');
+  res.set('Cache-Control', 'no-store').json(profile);
+});
+
+/** Changes only the fields sent. 200 User; 409 HANDLE_TAKEN or HANDLE_RESERVED. */
+usersRouter.patch('/me', requireAuth(), validate(updateProfileSchema), async (req, res) => {
+  const { body } = validated(res, updateProfileSchema);
+  const profile = await updateProfile(currentProfile(req), body);
+  res.set('Cache-Control', 'no-store').json(profile);
+});
+
+/**
+ * Deletes the profile and everything it owns. 204. The app deletes the Firebase account after
+ * this succeeds, so a failure here leaves the user able to sign in and try again.
+ */
+usersRouter.delete('/me', requireAuth(), async (req, res) => {
+  await deleteProfile(currentProfile(req).id);
+  res.status(204).end();
+});
+
+/** Which notifications the signed-in user gets. All on until changed. */
+usersRouter.get('/me/settings', requireAuth(), async (req, res) => {
+  const settings = await getNotificationSettings(currentProfile(req).id);
+  res.set('Cache-Control', 'no-store').json(settings);
+});
+
+/** Changes only the settings sent; 200 with all of them. */
+usersRouter.patch('/me/settings', requireAuth(), validate(settingsSchema), async (req, res) => {
+  const { body } = validated(res, settingsSchema);
+  const settings = await updateNotificationSettings(currentProfile(req).id, body);
+  res.set('Cache-Control', 'no-store').json(settings);
+});
+
+/** Public. `isFollowing` is set when the request is signed in. 404 USER_NOT_FOUND. */
+usersRouter.get('/:handle', optionalAuth, validate(handleParams), async (req, res) => {
+  const { params } = validated(res, handleParams);
+  res.json(await findUser(params.handle, req.user?.profile?.id));
+});
+
+/** Their posts, newest first: `{ items, nextCursor }`. 400 INVALID_CURSOR. */
+usersRouter.get('/:handle/posts', optionalAuth, validate(postsSchema), async (req, res) => {
+  const { params, query } = validated(res, postsSchema);
+  const viewerId = req.user?.profile?.id;
+  const author = await findUser(params.handle, viewerId);
+  res.json(await listPostsByAuthor(author, { viewerId, cursor: query.cursor, limit: query.limit }));
+});
+
+/** Their projects (the Projects tab), pinned first. */
+usersRouter.get('/:handle/repos', validate(handleParams), async (_req, res) => {
+  const { params } = validated(res, handleParams);
+  const user = await findUser(params.handle);
+  res.json(await listProjects(user));
+});
+
+/**
+ * The contribution graph: posts, comments and likes per day for the last 140 days, oldest
+ * first, counted in `tz`, with each day's level (0-4).
+ */
+usersRouter.get('/:handle/activity', validate(activitySchema), async (_req, res) => {
+  const { params, query } = validated(res, activitySchema);
+  const user = await findUser(params.handle);
+  res.set('Cache-Control', 'private, max-age=60').json(await getActivity(user.id, query.tz));
+});

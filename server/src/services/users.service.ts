@@ -1,0 +1,293 @@
+import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
+
+import { db } from '../db/client.js';
+import { follows, posts, users } from '../db/schema/index.js';
+import { AppError, conflict } from '../lib/errors.js';
+import { isReservedHandle } from '../lib/handles.js';
+
+export interface AuthProfile {
+  id: string;
+  handle: string;
+}
+
+/** The DevConnect profile linked to a Firebase account, or null before they've created one. */
+export async function findProfileByFirebaseUid(firebaseUid: string): Promise<AuthProfile | null> {
+  const [row] = await db
+    .select({ id: users.id, handle: users.handle })
+    .from(users)
+    .where(eq(users.firebaseUid, firebaseUid))
+    .limit(1);
+  return row ?? null;
+}
+
+/** A profile as the app's `User` type (app/src/lib/types.ts). Optional fields are left out when empty. */
+export interface PublicUser {
+  id: string;
+  name: string;
+  handle: string;
+  headline: string;
+  bio?: string;
+  location?: string;
+  website?: string;
+  openToWork: boolean;
+  skills: string[];
+  stats: { followers: number; following: number; posts: number };
+  /** Whether the signed-in viewer follows them. Left out for anonymous requests. */
+  isFollowing?: boolean;
+  joinedAt: string;
+}
+
+/** The app's `FollowSuggestion`. */
+export interface FollowSuggestion {
+  user: PublicUser;
+  reason: string;
+  mutualFollowers: number;
+}
+
+const followerCount = sql<number>`(select count(*)::int from ${follows} where ${follows.followeeId} = ${users.id})`;
+const followingCount = sql<number>`(select count(*)::int from ${follows} where ${follows.followerId} = ${users.id})`;
+const postCount = sql<number>`(select count(*)::int from ${posts} where ${posts.authorId} = ${users.id})`;
+
+/** Columns for `PublicUser`, with the viewer's follow state when there is a viewer. */
+function userColumns(viewerId?: string) {
+  return {
+    id: users.id,
+    name: users.name,
+    handle: users.handle,
+    headline: users.headline,
+    bio: users.bio,
+    location: users.location,
+    website: users.website,
+    openToWork: users.openToWork,
+    skills: users.skills,
+    createdAt: users.createdAt,
+    followers: followerCount,
+    following: followingCount,
+    posts: postCount,
+    isFollowing: viewerId
+      ? sql<boolean>`exists(select 1 from ${follows} where ${follows.followerId} = ${viewerId} and ${follows.followeeId} = ${users.id})`
+      : sql<null>`null`,
+  };
+}
+
+type UserRowWithStats = {
+  id: string;
+  name: string;
+  handle: string;
+  headline: string;
+  bio: string | null;
+  location: string | null;
+  website: string | null;
+  openToWork: boolean;
+  skills: string[];
+  createdAt: Date;
+  followers: number;
+  following: number;
+  posts: number;
+  isFollowing: boolean | null;
+};
+
+export function toPublicUser(row: UserRowWithStats): PublicUser {
+  return {
+    id: row.id,
+    name: row.name,
+    handle: row.handle,
+    headline: row.headline,
+    ...(row.bio ? { bio: row.bio } : {}),
+    ...(row.location ? { location: row.location } : {}),
+    ...(row.website ? { website: row.website } : {}),
+    openToWork: row.openToWork,
+    skills: row.skills,
+    stats: { followers: row.followers, following: row.following, posts: row.posts },
+    ...(row.isFollowing === null ? {} : { isFollowing: row.isFollowing }),
+    joinedAt: row.createdAt.toISOString(),
+  };
+}
+
+async function findUser(where: SQL, viewerId?: string): Promise<PublicUser | null> {
+  const [row] = await db.select(userColumns(viewerId)).from(users).where(where).limit(1);
+  return row ? toPublicUser(row) : null;
+}
+
+/** `viewerId`: the signed-in user's profile id, for `isFollowing`. */
+export function getUserById(id: string, viewerId?: string): Promise<PublicUser | null> {
+  return findUser(eq(users.id, id), viewerId);
+}
+
+/** `handle` is matched lowercase, as handles are stored. */
+export function getUserByHandle(handle: string, viewerId?: string): Promise<PublicUser | null> {
+  return findUser(eq(users.handle, handle.toLowerCase()), viewerId);
+}
+
+export type HandleAvailability = {
+  handle: string;
+  available: boolean;
+  /** Why not: someone has it, or it's on the reserved list. Null when available. */
+  reason: 'taken' | 'reserved' | null;
+};
+
+/** `handle` must already be valid (handleSchema). */
+export async function checkHandle(handle: string): Promise<HandleAvailability> {
+  if (isReservedHandle(handle)) return { handle, available: false, reason: 'reserved' };
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.handle, handle))
+    .limit(1);
+  return row
+    ? { handle, available: false, reason: 'taken' }
+    : { handle, available: true, reason: null };
+}
+
+const handleTaken = () => conflict('That handle is taken. Try another.', 'HANDLE_TAKEN');
+const handleReserved = () =>
+  conflict("That handle isn't available. Try another.", 'HANDLE_RESERVED');
+
+/** The Postgres error behind a failed query (Drizzle wraps it in `cause`). */
+function postgresError(err: unknown): { code?: string; constraint?: string } | null {
+  for (let e: unknown = err, depth = 0; e && depth < 5; depth++) {
+    const candidate = e as { code?: unknown; constraint?: unknown; cause?: unknown };
+    if (typeof candidate.code === 'string' && /^[0-9A-Z]{5}$/.test(candidate.code)) {
+      return {
+        code: candidate.code,
+        constraint: typeof candidate.constraint === 'string' ? candidate.constraint : undefined,
+      };
+    }
+    e = candidate.cause;
+  }
+  return null;
+}
+
+/** Turns a unique violation on handle or Firebase uid into a 409; anything else is rethrown. */
+function rethrowUniqueViolation(err: unknown): never {
+  const pg = postgresError(err);
+  if (pg?.code === '23505' && pg.constraint === 'users_handle_unique') throw handleTaken();
+  if (pg?.code === '23505' && pg.constraint === 'users_firebase_uid_unique') {
+    throw conflict('You already have a profile', 'PROFILE_EXISTS');
+  }
+  throw err;
+}
+
+export type NewProfile = {
+  handle: string;
+  name: string;
+  headline: string;
+  skills: string[];
+  openToWork: boolean;
+  /** Handles to follow straight away (onboarding's suggestions). Unknown ones are skipped. */
+  follow: string[];
+};
+
+/**
+ * Creates the profile for a Firebase account, and its first follows, in one transaction.
+ * 409 HANDLE_TAKEN / HANDLE_RESERVED / PROFILE_EXISTS. Returns the new profile as its owner sees it.
+ */
+export async function createProfile(firebaseUid: string, input: NewProfile): Promise<PublicUser> {
+  if (isReservedHandle(input.handle)) throw handleReserved();
+
+  const id = await db
+    .transaction(async (tx) => {
+      const [row] = await tx
+        .insert(users)
+        .values({
+          firebaseUid,
+          handle: input.handle,
+          name: input.name,
+          headline: input.headline,
+          skills: input.skills,
+          openToWork: input.openToWork,
+        })
+        .returning({ id: users.id });
+      if (!row) throw new Error('Insert into users returned no row');
+
+      if (input.follow.length > 0) {
+        const targets = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(inArray(users.handle, input.follow), ne(users.id, row.id)));
+        if (targets.length > 0) {
+          await tx
+            .insert(follows)
+            .values(targets.map((t) => ({ followerId: row.id, followeeId: t.id })))
+            .onConflictDoNothing();
+        }
+      }
+      return row.id;
+    })
+    .catch(rethrowUniqueViolation);
+
+  const user = await getUserById(id, id);
+  if (!user) throw new Error(`Profile ${id} vanished after insert`);
+  return user;
+}
+
+export type ProfileChanges = Partial<{
+  handle: string;
+  name: string;
+  headline: string;
+  bio: string | null;
+  location: string | null;
+  website: string | null;
+  skills: string[];
+  openToWork: boolean;
+}>;
+
+/** Updates the given fields only. 409 HANDLE_TAKEN / HANDLE_RESERVED for a new handle. */
+export async function updateProfile(
+  profile: AuthProfile,
+  changes: ProfileChanges,
+): Promise<PublicUser> {
+  if (changes.handle !== undefined && changes.handle !== profile.handle) {
+    if (isReservedHandle(changes.handle)) throw handleReserved();
+  }
+  await db.update(users).set(changes).where(eq(users.id, profile.id)).catch(rethrowUniqueViolation);
+
+  const user = await getUserById(profile.id, profile.id);
+  if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'Your profile no longer exists');
+  return user;
+}
+
+/**
+ * Developers to follow, for someone who works with `skills`: most skills in common first, then
+ * the most followed. Excludes `excludeUserId` (the viewer, once they have a profile).
+ */
+export async function suggestDevelopers(
+  skills: readonly string[],
+  options: { excludeUserId?: string; limit: number },
+): Promise<FollowSuggestion[]> {
+  const wanted = [...new Set(skills.map((s) => s.toLowerCase()))];
+  const shared =
+    wanted.length > 0
+      ? sql<
+          string[]
+        >`array(select s from unnest(${users.skills}) as s where lower(s) in (${sql.join(
+          wanted.map((s) => sql`${s}`),
+          sql`, `,
+        )}))`
+      : sql<string[]>`'{}'::text[]`;
+
+  const rows = await db
+    .select({ ...userColumns(), shared })
+    .from(users)
+    .where(options.excludeUserId ? ne(users.id, options.excludeUserId) : undefined)
+    .orderBy(desc(sql`cardinality(${shared})`), desc(followerCount), asc(users.createdAt))
+    .limit(options.limit);
+
+  return rows.map((row) => ({
+    user: toPublicUser(row),
+    reason:
+      row.shared.length > 0
+        ? `Also works with ${row.shared.slice(0, 2).join(' and ')}`
+        : 'Popular on DevConnect',
+    mutualFollowers: 0,
+  }));
+}
+
+/**
+ * Deletes the profile and, through the foreign keys, everything that hangs off it: posts and
+ * their comments, likes, reposts and bookmarks, follows, projects, notifications and settings.
+ * Jobs they shared stay, without the "shared by". The Firebase account is the app's to delete.
+ */
+export async function deleteProfile(id: string): Promise<void> {
+  await db.delete(users).where(eq(users.id, id));
+}
