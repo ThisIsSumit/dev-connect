@@ -14,10 +14,15 @@ type Overrides = Readonly<Record<string, boolean>>;
 type ReactionState = {
   overrides: Readonly<Record<Reaction, Overrides>>;
   set: (reaction: Reaction, postId: string, active: boolean) => void;
+  /** Another account signed in: its likes are not this one's. */
+  reset: () => void;
 };
 
+const NONE: ReactionState['overrides'] = { like: {}, repost: {}, bookmark: {} };
+
 export const useReactionStore = create<ReactionState>()((set) => ({
-  overrides: { like: {}, repost: {}, bookmark: {} },
+  overrides: NONE,
+  reset: () => set({ overrides: NONE }),
   set: (reaction, postId, active) =>
     set((s) => ({
       overrides: { ...s.overrides, [reaction]: { ...s.overrides[reaction], [postId]: active } },

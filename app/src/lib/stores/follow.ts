@@ -10,12 +10,15 @@ import type { User } from '@/lib/types';
 type FollowState = {
   overrides: Readonly<Record<string, boolean>>;
   setFollowing: (userId: string, following: boolean) => void;
+  /** Another account signed in: its follows are not this one's. */
+  reset: () => void;
 };
 
 export const useFollowStore = create<FollowState>()((set) => ({
   overrides: {},
   setFollowing: (userId, following) =>
     set((s) => ({ overrides: { ...s.overrides, [userId]: following } })),
+  reset: () => set({ overrides: {} }),
 }));
 
 export function useIsFollowing(user: User): boolean {
