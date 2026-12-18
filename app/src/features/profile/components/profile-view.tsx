@@ -8,9 +8,11 @@ import { Card, Divider, PostCard, QueryState, Screen, Text } from '@/components/
 import { formatJoined } from '@/lib/format';
 import type { Post, Repo, User } from '@/lib/types';
 import { flattenPages } from '@/lib/api';
+import { withLocalPosts } from '@/lib/stores/local-posts';
 import { icon, spacing } from '@/theme';
 
 import { useLikes } from '../../feed/hooks/use-likes';
+import { useLocalPosts } from '../../post/api/posts';
 import { useUserPosts, useUserRepos } from '../api/profile';
 import { ProfileHeader, type ProfileTab } from './profile-header';
 import { ProjectCard } from './project-card';
@@ -35,7 +37,9 @@ export function ProfileView({ user, isMe, asStackScreen }: ProfileViewProps) {
   const posts = useUserPosts(user.handle);
   const repos = useUserRepos(user.handle);
 
-  const rows = buildRows(tab, user, apply, posts, repos);
+  const localPosts = useLocalPosts();
+  // Your own new posts show on your profile straight away.
+  const rows = buildRows(tab, user, apply, posts, repos, isMe ? localPosts : []);
 
   return (
     // No top inset: the cover runs up behind the status bar.
@@ -124,12 +128,13 @@ function buildRows(
   apply: (p: Post) => Post,
   postsQuery: ReturnType<typeof useUserPosts>,
   reposQuery: ReturnType<typeof useUserRepos>,
+  localPosts: readonly Post[],
 ): Row[] {
   switch (tab) {
     case 'posts': {
       const pending = statusRow(postsQuery);
       if (pending) return pending;
-      const mine = flattenPages(postsQuery.data);
+      const mine = withLocalPosts(localPosts, flattenPages(postsQuery.data));
       return mine.length
         ? mine.map((p) => ({ type: 'post', key: p.id, post: apply(p) }))
         : [{ type: 'empty', key: 'empty', text: `@${user.handle} hasn't posted yet.` }];

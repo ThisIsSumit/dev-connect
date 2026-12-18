@@ -43,7 +43,7 @@ export function ComposerRow({ user }: ComposerRowProps) {
         accessibilityRole="button"
         accessibilityLabel="Share a code snippet"
         hitSlop={codeSlop}
-        onPress={openComposer}
+        onPress={() => router.push({ pathname: '/post/new', params: { attach: 'code' } })}
         style={({ pressed }) => [styles.code, pressed && { opacity: opacity.pressed }]}
       >
         <Code size={icon.size.xsm} strokeWidth={icon.strokeWidth} color={colors.accent} />

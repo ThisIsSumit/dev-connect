@@ -326,6 +326,24 @@ export const composer = {
 } as const satisfies { avatarSize: AvatarSize } & Record<string, number>;
 
 /**
+ * New post (full-screen composer): avatar beside the text, an attachment editor under it, and a
+ * toolbar pinned above the keyboard with the character counter.
+ */
+export const postComposer = {
+  avatarSize: 36,
+  toolbarHeight: 52,
+  /** Code editor: grows from min to max, then scrolls. */
+  codeMinHeight: 120,
+  codeMaxHeight: 280,
+  /** Upload progress bar along the image's bottom edge. */
+  progressHeight: 3,
+  /** Round remove button on attachments; hitSlop brings it to 44. */
+  removeButtonSize: 32,
+  /** The tag field keeps room for a short tag beside the chips. */
+  tagInputMinWidth: 120,
+} as const satisfies { avatarSize: AvatarSize } & Record<string, number>;
+
+/**
  * Underline tabs (For you / Following / Q&A): left-aligned labels 24 apart, 46 tall including the
  * 1px divider. The indicator is a 2px bar exactly as wide as the label.
  */
@@ -342,12 +360,12 @@ export const likeAnimation = {
   downMs: 140,
 } as const;
 
-/** Text inputs: pill fields (chat, Messages search) and the taller Discover search box. */
 /** Settings: one row of an account card (a 44pt+ target). */
 export const settings = {
   rowHeight: 52,
 } as const;
 
+/** Text inputs: pill fields (chat, Messages search) and the taller Discover search box. */
 export const textField = {
   height: 40,
   searchHeight: 46,

@@ -13,9 +13,12 @@ import {
   type UnderlineTab,
 } from '@/components/ui';
 import { flattenPages } from '@/lib/api';
+import { withLocalPosts } from '@/lib/stores/local-posts';
 import type { Post } from '@/lib/types';
 
 import { useHasUnreadNotifications } from '../../notifications/api/notifications';
+import { useLocalPosts } from '../../post/api/posts';
+import { PostFailedBanner } from '../../post/components/post-failed-banner';
 import { useCurrentUser } from '../../profile/api/profile';
 import { type FeedTab, useFeed } from '../api/feed';
 import { spacing } from '@/theme';
@@ -43,7 +46,12 @@ export default function FeedScreen() {
 
   const feed = useFeed(tab);
   const me = useCurrentUser().data;
-  const data = flattenPages(feed.data).map(apply);
+  const localPosts = useLocalPosts();
+  const loaded = flattenPages(feed.data);
+  // Posts written here go on top of For you straight away (Q&A and Following have their own rules).
+  const data = (
+    tab === 'for-you' && feed.status === 'success' ? withLocalPosts(localPosts, loaded) : loaded
+  ).map(apply);
   const hasUnread = useHasUnreadNotifications();
 
   const changeTab = (next: FeedTab) => {
@@ -73,7 +81,14 @@ export default function FeedScreen() {
           />
         )}
         ItemSeparatorComponent={Divider}
-        ListHeaderComponent={me ? <ComposerRow user={me} /> : null}
+        ListHeaderComponent={
+          me ? (
+            <>
+              <ComposerRow user={me} />
+              <PostFailedBanner />
+            </>
+          ) : null
+        }
         ListEmptyComponent={
           feed.status === 'success' ? (
             <View style={styles.empty}>

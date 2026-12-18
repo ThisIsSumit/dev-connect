@@ -8,6 +8,7 @@ export const FEATURES = [
   'social',
   'messages',
   'notifications',
+  'posts',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -23,6 +24,7 @@ const MOCKED_IN_CODE: Readonly<Record<Feature, boolean>> = {
   social: true,
   messages: true,
   notifications: true,
+  posts: true,
 };
 
 function liveFromEnv(): ReadonlySet<string> {

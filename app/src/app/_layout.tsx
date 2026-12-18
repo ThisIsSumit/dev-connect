@@ -109,7 +109,7 @@ function RootNavigator() {
         <Stack.Screen name="notifications" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="user/[handle]" />
-        <Stack.Screen name="post/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="post/new" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="edit-profile" />
         <Stack.Screen name="settings/index" />
         <Stack.Screen name="settings/delete-account" />

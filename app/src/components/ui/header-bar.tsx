@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, X } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -11,6 +11,8 @@ import { Text } from './text';
 export type HeaderBarProps = {
   /** Shows a back button. Defaults to router.back(). Pass `false` to hide. */
   onBack?: (() => void) | false;
+  /** `close` draws an X (full-screen modals) instead of the back chevron. */
+  dismiss?: 'back' | 'close';
   title?: string;
   /** Replaces the title, e.g. an avatar + name block in chat. */
   children?: ReactNode;
@@ -26,6 +28,7 @@ const EDGE = spacing[4] - (touchTarget - icon.size.lg) / 2;
 /** Stack-screen header: back button, title (or custom content) and a right slot. */
 export function HeaderBar({
   onBack,
+  dismiss = 'back',
   title,
   children,
   right,
@@ -36,7 +39,12 @@ export function HeaderBar({
   return (
     <View style={[styles.root, divider && styles.divider, style]}>
       {back ? (
-        <IconButton icon={ChevronLeft} iconSize="lg" accessibilityLabel="Back" onPress={back} />
+        <IconButton
+          icon={dismiss === 'close' ? X : ChevronLeft}
+          iconSize="lg"
+          accessibilityLabel={dismiss === 'close' ? 'Close' : 'Back'}
+          onPress={back}
+        />
       ) : null}
       <View style={[styles.center, !back && styles.noBack]}>
         {children ??
