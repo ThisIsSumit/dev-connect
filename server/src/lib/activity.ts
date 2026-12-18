@@ -25,3 +25,25 @@ export function isTimeZone(tz: string): boolean {
     return false;
   }
 }
+
+const DAY_MS = 86_400_000;
+
+/** The calendar day `instant` falls on in `timeZone`, as `YYYY-MM-DD`. */
+export function localDay(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(instant);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
+/** The last `count` days up to today in `timeZone`, oldest first, as `YYYY-MM-DD`. */
+export function lastDays(now: Date, timeZone: string, count = ACTIVITY_DAYS): string[] {
+  const today = Date.parse(`${localDay(now, timeZone)}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(today - (count - 1 - i) * DAY_MS).toISOString().slice(0, 10),
+  );
+}
