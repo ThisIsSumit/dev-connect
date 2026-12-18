@@ -1,6 +1,7 @@
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
+import { qualified } from '../db/qualified.js';
 import { bookmarks, comments, likes, type PostRow, posts, reposts } from '../db/schema/index.js';
 import type { Repo } from '../db/schema/posts.js';
 import { badRequest } from '../lib/errors.js';
@@ -32,15 +33,16 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-const countOf = (table: typeof likes | typeof reposts | typeof bookmarks) =>
-  sql<number>`(select count(*)::int from ${table} where ${table.postId} = ${posts.id})`;
-const commentCount = sql<number>`(select count(*)::int from ${comments} where ${comments.postId} = ${posts.id})`;
+const postId = qualified(posts, 'id');
+export const countOf = (table: typeof likes | typeof reposts | typeof bookmarks) =>
+  sql<number>`(select count(*)::int from ${table} where ${qualified(table, 'post_id')} = ${postId})`;
+export const commentCount = sql<number>`(select count(*)::int from ${comments} where ${qualified(comments, 'post_id')} = ${postId})`;
 const viewerHas = (
   table: typeof likes | typeof reposts | typeof bookmarks,
   viewerId: string | undefined,
 ) =>
   viewerId
-    ? sql<boolean>`exists(select 1 from ${table} where ${table.postId} = ${posts.id} and ${table.userId} = ${viewerId})`
+    ? sql<boolean>`exists(select 1 from ${table} where ${qualified(table, 'post_id')} = ${postId} and ${qualified(table, 'user_id')} = ${viewerId})`
     : sql<null>`null`;
 
 function attachmentOf(row: PostRow): PostAttachment | undefined {

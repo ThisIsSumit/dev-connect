@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
+import { qualified } from '../db/qualified.js';
 import { follows, posts, users } from '../db/schema/index.js';
 import { AppError, conflict } from '../lib/errors.js';
 import { isReservedHandle } from '../lib/handles.js';
@@ -44,9 +45,10 @@ export interface FollowSuggestion {
   mutualFollowers: number;
 }
 
-const followerCount = sql<number>`(select count(*)::int from ${follows} where ${follows.followeeId} = ${users.id})`;
-const followingCount = sql<number>`(select count(*)::int from ${follows} where ${follows.followerId} = ${users.id})`;
-const postCount = sql<number>`(select count(*)::int from ${posts} where ${posts.authorId} = ${users.id})`;
+const userId = qualified(users, 'id');
+const followerCount = sql<number>`(select count(*)::int from ${follows} where ${qualified(follows, 'followee_id')} = ${userId})`;
+const followingCount = sql<number>`(select count(*)::int from ${follows} where ${qualified(follows, 'follower_id')} = ${userId})`;
+const postCount = sql<number>`(select count(*)::int from ${posts} where ${qualified(posts, 'author_id')} = ${userId})`;
 
 /** Columns for `PublicUser`, with the viewer's follow state when there is a viewer. */
 function userColumns(viewerId?: string) {
@@ -65,7 +67,7 @@ function userColumns(viewerId?: string) {
     following: followingCount,
     posts: postCount,
     isFollowing: viewerId
-      ? sql<boolean>`exists(select 1 from ${follows} where ${follows.followerId} = ${viewerId} and ${follows.followeeId} = ${users.id})`
+      ? sql<boolean>`exists(select 1 from ${follows} where ${qualified(follows, 'follower_id')} = ${viewerId} and ${qualified(follows, 'followee_id')} = ${userId})`
       : sql<null>`null`,
   };
 }
