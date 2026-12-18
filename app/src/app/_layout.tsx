@@ -111,6 +111,8 @@ function RootNavigator() {
         <Stack.Screen name="notifications" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="user/[handle]" />
+        <Stack.Screen name="user/[handle]/followers" />
+        <Stack.Screen name="user/[handle]/following" />
         <Stack.Screen name="post/new" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="post/[id]" />
         <Stack.Screen name="bookmarks" />

@@ -25,6 +25,7 @@ import {
   spacing,
   surfaceColors,
   touchTarget,
+  typography,
 } from '@/theme';
 
 import { useConversations } from '../../messages/api/messages';
@@ -155,8 +156,26 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
         </View>
 
         <View style={styles.stats}>
-          <Stat value={followers} label={followers === 1 ? 'follower' : 'followers'} />
-          <Stat value={user.stats.following} label="following" />
+          <Stat
+            value={followers}
+            label={followers === 1 ? 'follower' : 'followers'}
+            onPress={() =>
+              router.push({
+                pathname: '/user/[handle]/followers',
+                params: { handle: user.handle },
+              })
+            }
+          />
+          <Stat
+            value={user.stats.following}
+            label="following"
+            onPress={() =>
+              router.push({
+                pathname: '/user/[handle]/following',
+                params: { handle: user.handle },
+              })
+            }
+          />
           <Stat value={projects} label={projects === 1 ? 'project' : 'projects'} />
         </View>
 
@@ -229,13 +248,28 @@ function WebsiteLink({ url }: { url: string }) {
   );
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
-  return (
+/** "1,284 followers". With `onPress` it's a button that looks the same. */
+function Stat({ value, label, onPress }: { value: number; label: string; onPress?: () => void }) {
+  const text = (
     <Text variant="bodySm" color="muted">
       <Text variant="name">{formatNumber(value)}</Text> {label}
     </Text>
   );
+  if (!onPress) return text;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${formatNumber(value)} ${label}`}
+      hitSlop={{ top: statSlop, bottom: statSlop, left: spacing[2], right: spacing[2] }}
+      onPress={onPress}
+      style={({ pressed }) => pressed && { opacity: opacity.pressed }}
+    >
+      {text}
+    </Pressable>
+  );
 }
+
+const statSlop = (touchTarget - typography.bodySm.lineHeight) / 2;
 
 const AVATAR_LIFT = profile.avatarOverlap + profile.avatarRing;
 

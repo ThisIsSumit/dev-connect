@@ -9,6 +9,7 @@ import { isUnread, useNotificationStore } from '@/lib/stores/notifications';
 import type { Notification } from '@/lib/types';
 import { colors, radii, spacing, unreadDot } from '@/theme';
 
+import { FollowButton } from '../../social/components/follow-button';
 import { useMarkNotificationsRead, useNotifications } from '../api/notifications';
 import { NotificationTypeBadge } from '../components/notification-type-badge';
 
@@ -36,7 +37,7 @@ function describe(n: Notification): { title: string; detail?: string } {
     case 'mention':
       return { title: `${who} mentioned you`, detail: n.excerpt };
     case 'follow':
-      return { title: `${who} followed you`, detail: n.actor.headline };
+      return { title: `${who} started following you`, detail: formatRelativeTime(n.createdAt) };
     case 'star':
       return { title: `${who} starred ${n.repo.owner}/${n.repo.name}` };
     case 'job':
@@ -149,12 +150,16 @@ export default function NotificationsScreen() {
               subtitleLines={2}
               onPress={() => open(n)}
               right={
-                <View style={styles.right}>
-                  <Text variant="meta" color="muted">
-                    {formatRelativeTime(n.createdAt)}
-                  </Text>
-                  {item.unread ? <View style={styles.dot} accessibilityLabel="Unread" /> : null}
-                </View>
+                n.type === 'follow' ? (
+                  <FollowButton user={n.actor} followsMe />
+                ) : (
+                  <View style={styles.right}>
+                    <Text variant="meta" color="muted">
+                      {formatRelativeTime(n.createdAt)}
+                    </Text>
+                    {item.unread ? <View style={styles.dot} accessibilityLabel="Unread" /> : null}
+                  </View>
+                )
               }
             />
           );

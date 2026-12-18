@@ -1,15 +1,14 @@
 import { FlashList } from '@shopify/flash-list';
-import { router } from 'expo-router';
 import { Search } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Chip, ListRow, QueryState, Screen, Text, TextField } from '@/components/ui';
+import { Chip, QueryState, Screen, Text, TextField } from '@/components/ui';
 import type { FollowSuggestion, Job, TechStack } from '@/lib/types';
 import { opacity, spacing, touchTarget, typography } from '@/theme';
 
 import { useCurrentUser } from '../../profile/api/profile';
-import { FollowButton } from '../../social/components/follow-button';
+import { UserRow } from '../../social/components/user-row';
 import { type DiscoverData, useDiscover } from '../api/discover';
 import { JobCard } from '../components/job-card';
 
@@ -214,21 +213,7 @@ export default function DiscoverScreen() {
             }
             case 'developer': {
               const { user } = item.suggestion;
-              return (
-                <ListRow
-                  avatar={{ name: user.name }}
-                  avatarSize={44}
-                  title={user.name}
-                  titleVariant="rowTitle"
-                  handle={user.handle}
-                  subtitle={user.skills.slice(0, 2).join(', ')}
-                  subtitleLines={2}
-                  onPress={() =>
-                    router.push({ pathname: '/user/[handle]', params: { handle: user.handle } })
-                  }
-                  right={<FollowButton user={user} />}
-                />
-              );
+              return <UserRow user={user} />;
             }
             case 'topics':
               return (

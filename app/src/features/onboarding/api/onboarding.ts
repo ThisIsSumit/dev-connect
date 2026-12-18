@@ -174,8 +174,8 @@ export function useCreateProfile() {
           }),
     onSuccess: async (user, input) => {
       // Follow buttons elsewhere (Discover, profiles) show these as followed straight away.
-      const { setFollowing } = useFollowStore.getState();
-      for (const followed of input.follow) setFollowing(followed.id, true);
+      const { confirm } = useFollowStore.getState();
+      for (const followed of input.follow) confirm(followed.id, true);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['feed'] }),
         queryClient.invalidateQueries({ queryKey: ['discover'] }),

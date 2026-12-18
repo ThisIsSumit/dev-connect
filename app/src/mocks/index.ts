@@ -9,6 +9,7 @@ import { users } from './users';
 
 export { commentsForPost } from './comments';
 export { conversations, messagesByConversation } from './conversations';
+export { mockFollowers, mockFollowing, mockFollows } from './follows';
 export { jobs } from './jobs';
 export { notifications } from './notifications';
 export { getContributions } from './contributions';

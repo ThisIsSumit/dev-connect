@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 
 import { api, featureKey, useFeatureInfiniteQuery, useFeatureQuery } from '@/lib/api';
+import { isFollowing } from '@/lib/stores/follow';
 import type { ISODateString, Page, Post } from '@/lib/types';
 import { posts } from '@/mocks';
 
@@ -17,7 +18,7 @@ const PATHS: Record<FeedTab, string> = {
 
 const MOCK_FILTERS: Record<FeedTab, (post: Post) => boolean> = {
   'for-you': () => true,
-  following: (post) => Boolean(post.author.isFollowing),
+  following: (post) => isFollowing(post.author),
   qa: (post) => post.kind === 'question',
 };
 
