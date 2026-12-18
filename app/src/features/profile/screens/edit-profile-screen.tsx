@@ -1,6 +1,6 @@
 import { router, usePreventRemove } from 'expo-router';
 import { Plus } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
@@ -77,11 +77,11 @@ function EditProfileForm({ user }: { user: User }) {
   const update = useUpdateProfile();
   const [initial] = useState(() => profileChangesOf(user));
   // A save that failed comes back here with what was typed, not the saved profile.
-  const [draft, setDraft] = useState<ProfileChanges>(() => {
-    const failed = useProfileEdits.getState().failed;
-    useProfileEdits.getState().dismissFailure();
-    return failed?.changes ?? initial;
-  });
+  const [draft, setDraft] = useState<ProfileChanges>(
+    () => useProfileEdits.getState().failed?.changes ?? initial,
+  );
+  // The form now holds the failed edit, so the Profile tab's banner can go.
+  useEffect(() => useProfileEdits.getState().dismissFailure(), []);
   const [submitted, setSubmitted] = useState(false);
   const [newSkill, setNewSkill] = useState('');
   const [skillError, setSkillError] = useState<string>();

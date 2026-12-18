@@ -98,6 +98,7 @@ const styles = StyleSheet.create({
     gap: spacing[3],
     paddingHorizontal: spacing[4],
   },
-  label: { flexShrink: 0 },
-  value: { flex: 1, textAlign: 'right' },
+  // The label fills the row, so a value and the chevron sit at the right edge.
+  label: { flexGrow: 1, flexShrink: 0 },
+  value: { flexShrink: 1, textAlign: 'right' },
 });
