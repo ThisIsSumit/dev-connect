@@ -17,6 +17,7 @@ export {
 export { CodeBlock, type CodeBlockProps } from './code-block';
 export { Divider, type DividerProps } from './divider';
 export { IconButton, type IconButtonProps } from './icon-button';
+export { InputBar, type InputBarProps } from './input-bar';
 export { ListRow, type ListRowProps } from './list-row';
 export { PostCard, type PostCardProps } from './post-card';
 export { PostCardSkeleton, type PostCardSkeletonProps } from './post-card-skeleton';

@@ -1,28 +1,21 @@
 import { FlashList } from '@shopify/flash-list';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Send } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import {
-  KeyboardAvoidingView,
-  useReanimatedKeyboardAnimation,
-} from 'react-native-keyboard-controller';
-import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 import {
   Avatar,
   HeaderBar,
-  IconButton,
+  InputBar,
   MessageBubble,
   QueryState,
   Screen,
   Text,
-  TextField,
   TypingIndicator,
 } from '@/components/ui';
 import type { Conversation, Message } from '@/lib/types';
-import { borderWidth, chat, colors, opacity, spacing } from '@/theme';
+import { chat, opacity, spacing } from '@/theme';
 
 import { useCurrentUser } from '../../profile/api/profile';
 import {
@@ -185,52 +178,10 @@ function Chat({ conversation }: { conversation: Conversation }) {
           onSend={submit}
           canSend={canSend}
           placeholder={`Message @${participant.handle}`}
+          accessibilityLabel="Message"
         />
       </KeyboardAvoidingView>
     </Screen>
-  );
-}
-
-function InputBar({
-  value,
-  onChangeText,
-  onSend,
-  canSend,
-  placeholder,
-}: {
-  value: string;
-  onChangeText: (text: string) => void;
-  onSend: () => void;
-  canSend: boolean;
-  placeholder: string;
-}) {
-  const insets = useSafeAreaInsets();
-  const { progress } = useReanimatedKeyboardAnimation();
-  const closedPadding = Math.max(insets.bottom, spacing[2]);
-  // With the keyboard up, the safe-area inset is under the keyboard; drop it so there's no gap.
-  const animated = useAnimatedStyle(() => ({
-    paddingBottom: interpolate(progress.get(), [0, 1], [closedPadding, spacing[2]]),
-  }));
-
-  return (
-    <Animated.View style={[styles.inputBar, animated]}>
-      <TextField
-        multiline
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        accessibilityLabel="Message"
-        containerStyle={styles.input}
-      />
-      <IconButton
-        icon={Send}
-        iconSize="md"
-        accessibilityLabel="Send"
-        active={canSend}
-        disabled={!canSend}
-        onPress={onSend}
-      />
-    </Animated.View>
   );
 }
 
@@ -243,16 +194,4 @@ const styles = StyleSheet.create({
   groupStart: { paddingTop: spacing[3] },
   grouped: { paddingTop: spacing[1] },
   seen: { paddingTop: spacing[1] },
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing[1],
-    paddingLeft: spacing[4],
-    paddingRight: spacing[1],
-    paddingTop: spacing[2],
-    borderTopWidth: borderWidth,
-    borderTopColor: colors.divider,
-    backgroundColor: colors.bg,
-  },
-  input: { flex: 1 },
 });
