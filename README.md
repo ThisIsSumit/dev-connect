@@ -2,10 +2,11 @@
 
 Monorepo:
 
-| Folder    | What                                                |
-| --------- | --------------------------------------------------- |
-| `app/`    | Mobile app — Expo (SDK 58), TypeScript, Expo Router |
-| `server/` | API — Node 20, Express 5, Drizzle + Postgres, Redis |
+| Folder      | What                                                      |
+| ----------- | --------------------------------------------------------- |
+| `app/`      | Mobile app — Expo (SDK 58), TypeScript, Expo Router       |
+| `server/`   | API — Node 20, Express 5, Drizzle + Postgres, Redis       |
+| `firebase/` | Firestore security rules and indexes for chat, with tests |
 
 ## App
 
@@ -35,7 +36,8 @@ All features are mocked by default.
 | `EXPO_PUBLIC_API_URL`         | API base URL. Default: the Metro host on port 3000 (works on a LAN device) |
 
 Features: `feed`, `discover`, `jobs`, `profile`, `social`, `messages`, `notifications`, `posts`. The API has no
-endpoints for `jobs`, `messages` and `notifications` yet, so leave those out (and don't use `all`). To flip a
+endpoints for `jobs` and `notifications` yet, so leave those out (and don't use `all`). `messages` uses Firestore
+(see [Messages](#messages)). To flip a
 feature's default in code, edit `MOCKED_IN_CODE` in `src/lib/api/config.ts`. Restart Metro with `--clear` after
 changing an `EXPO_PUBLIC_*` value.
 
@@ -56,6 +58,7 @@ on iOS and Android, IndexedDB on web. Copy `app/.env.example` to `app/.env.local
 | `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`        | Optional; defaults to `<project>.firebaseapp.com`         |
 | `EXPO_PUBLIC_FIREBASE_APP_ID`             | Optional                                                  |
 | `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | Development: use the Auth emulator, e.g. `127.0.0.1:9099` |
+| `EXPO_PUBLIC_FIRESTORE_EMULATOR_HOST`     | Development: use the Firestore emulator for chat          |
 | `EXPO_PUBLIC_GITHUB_CLIENT_ID`            | GitHub OAuth app; its secret goes in `server/.env` only   |
 
 Without the Firebase keys, sign-in is off and development builds show **Browse with mock data** on
@@ -112,11 +115,17 @@ the contribution graph (`GET /users/:handle/activity`, counted in the device's t
   `PATCH /users/me` fails, the profile goes back to what's saved and shows "Your profile changes
   weren't saved" with **Edit again**, which reopens the form with what you typed. Leaving with
   unsaved changes asks first.
+- **Photo and cover:** tap your photo, or the image button on the cover, to pick a new one. Edit
+  profile can also remove them. The image shows at once and is saved straight away, not with Save; if
+  that fails, the old one comes back and a toast says why. Photos are cut to 400 × 400 and covers to
+  at most 1500 wide, and go to Cloudinary (see [Posts](#posts)). Avatars show the photo
+  everywhere, and the initials if it can't be loaded.
 - **Settings** (the ⋯ on your profile) shows the account (email, sign-in method, handle), the
   notification switches (each saves on its own and flips back if the save fails), Sign out and
   Delete account.
 - **Delete account** asks for your password again (GitHub accounts must have signed in within the
-  last few minutes) and for your handle. It deletes the profile with `DELETE /users/me`, then the
+  last few minutes) and for your handle. It deletes the profile (and its photo and cover) with
+  `DELETE /users/me`, then the
   Firebase account, and returns to Welcome.
 
 Mocked, edits, switches and deletions are saved on the device instead.
@@ -214,6 +223,35 @@ until `discover` is live.
 
 Discover and search follow the `discover` feature flag, and tag feeds follow `feed`.
 
+### Messages
+
+With `messages` in `EXPO_PUBLIC_LIVE_FEATURES`, the inbox and chats are live from Firestore. Names and
+photos still come from the API. Before turning it on, create the database and
+[deploy the rules](#deploying-the-rules).
+
+- **Inbox:** your latest 100 conversations, most recent first, with unread counts. Swipe a row left to
+  mute it: it stops counting in the tab badge. Only you can see that it's muted. (There are no push
+  notifications yet.)
+- **Starting a chat:** Message on a profile opens the conversation. It's created with the first
+  message.
+- **Sending:** a message shows at once as "Sending…". Offline, it goes out when you're back. If it's
+  refused, or the app closes before it's sent, it says "Not sent" with Retry and Delete, also after a
+  restart. A message can't arrive twice.
+- **Code, repos and images:** `<>` opens the code editor. A link to a GitHub repository turns into a
+  card, with the rest of the text as its caption. Images are uploaded to Cloudinary, like avatars.
+- **History:** the newest 30 messages are live; scrolling up loads 30 more at a time.
+- **Seen:** a chat is marked read while it's open on screen. Your newest message then says "Seen" with
+  the time.
+- **Online, last seen and typing:** the app reports itself every 2 minutes while it's open, so after a
+  crash someone can look online for up to 5 minutes. "typing…" goes 3 seconds after the last key. Any
+  signed-in account can read when you were last online.
+
+To try it locally, also run the Firestore emulator (`npx firebase-tools emulators:start --only
+auth,firestore --project demo-devconnect` from `firebase/`) and set
+`EXPO_PUBLIC_FIRESTORE_EMULATOR_HOST=127.0.0.1:8085`.
+
+Seeded people can only be messaged after running `npm run db:seed` again (it wipes the database).
+
 ## Server
 
 Needs Node 20+ and Docker.
@@ -282,24 +320,25 @@ GitHub fails. Nothing is stored.
 
 ### Users
 
-| Endpoint                         | Auth      | Answers                                                                |
-| -------------------------------- | --------- | ---------------------------------------------------------------------- |
-| `POST /users/me`                 | signed in | 201 `User`. Creates the profile (onboarding), with first follows       |
-| `GET /users/me`                  | profile   | `User`; 403 `PROFILE_REQUIRED` before onboarding                       |
-| `PATCH /users/me`                | profile   | `User`. Changes only the fields sent                                   |
-| `DELETE /users/me`               | profile   | 204. Deletes the profile and everything it owns                        |
-| `GET /users/me/settings`         | profile   | Notification switches: `{ likes, comments, mentions, … }`              |
-| `PATCH /users/me/settings`       | profile   | All the switches, after changing the ones sent                         |
-| `GET /users/:handle`             | public    | `User` (with `isFollowing` when signed in); 404 `USER_NOT_FOUND`       |
-| `GET /users/:handle/posts`       | public    | `{ items: Post[], nextCursor }`, newest first (`?cursor=&limit=`)      |
-| `GET /users/:handle/repos`       | public    | Their `projects` as `Repo[]`, pinned first, then by stars              |
-| `GET /users/:handle/activity`    | public    | The contribution graph for `?tz=` (see below)                          |
-| `POST /users/:id/follow`         | profile   | `{ following: true, followers }`. 60 a minute, with unfollows          |
-| `DELETE /users/:id/follow`       | profile   | `{ following: false, followers }`                                      |
-| `GET /users/:handle/followers`   | public    | `{ items: User[], nextCursor }`, most recent first (`?cursor=&limit=`) |
-| `GET /users/:handle/following`   | public    | The same, for the people they follow                                   |
-| `GET /handles/:handle/available` | signed in | `{ handle, available, reason: 'taken' \| 'reserved' \| null }`         |
-| `GET /onboarding/suggestions`    | signed in | Up to 5 `FollowSuggestion`s for `?skills=TypeScript,Go`                |
+| Endpoint                         | Auth      | Answers                                                                    |
+| -------------------------------- | --------- | -------------------------------------------------------------------------- |
+| `POST /users/me`                 | signed in | 201 `User`. Creates the profile (onboarding), with first follows           |
+| `GET /users/me`                  | profile   | `User`; 403 `PROFILE_REQUIRED` before onboarding                           |
+| `PATCH /users/me`                | profile   | `User`. Changes only the fields sent                                       |
+| `DELETE /users/me`               | profile   | 204. Deletes the profile and everything it owns                            |
+| `GET /users/me/settings`         | profile   | Notification switches: `{ likes, comments, mentions, … }`                  |
+| `PATCH /users/me/settings`       | profile   | All the switches, after changing the ones sent                             |
+| `GET /users/by-uid`              | profile   | `User[]` for `?uids=a,b` (at most 50 Firebase uids), for chat              |
+| `GET /users/:handle`             | public    | `User` (with `isFollowing` and `uid` when signed in); 404 `USER_NOT_FOUND` |
+| `GET /users/:handle/posts`       | public    | `{ items: Post[], nextCursor }`, newest first (`?cursor=&limit=`)          |
+| `GET /users/:handle/repos`       | public    | Their `projects` as `Repo[]`, pinned first, then by stars                  |
+| `GET /users/:handle/activity`    | public    | The contribution graph for `?tz=` (see below)                              |
+| `POST /users/:id/follow`         | profile   | `{ following: true, followers }`. 60 a minute, with unfollows              |
+| `DELETE /users/:id/follow`       | profile   | `{ following: false, followers }`                                          |
+| `GET /users/:handle/followers`   | public    | `{ items: User[], nextCursor }`, most recent first (`?cursor=&limit=`)     |
+| `GET /users/:handle/following`   | public    | The same, for the people they follow                                       |
+| `GET /handles/:handle/available` | signed in | `{ handle, available, reason: 'taken' \| 'reserved' \| null }`             |
+| `GET /onboarding/suggestions`    | signed in | Up to 5 `FollowSuggestion`s for `?skills=TypeScript,Go`                    |
 
 `User` is the app's type (`app/src/lib/types.ts`), with `stats` counted from the tables.
 `POST /users/me` takes `{ handle, name, skills, openToWork?, headline?, follow? }`. `skills` needs at
@@ -343,12 +382,13 @@ To sign in as the seeded mock user, put your Firebase uid in `SEED_FIREBASE_UID`
 
 ### Posts
 
-| Endpoint                            | Auth    | Answers                                              |
-| ----------------------------------- | ------- | ---------------------------------------------------- |
-| `POST /posts`                       | profile | 201 `Post`. 10 a minute per account, then 429        |
-| `GET /github/repos/:owner/:name`    | profile | The `Repo` card for a public repository. 30 a minute |
-| `POST /uploads/post-images`         | profile | 201 a signed Cloudinary upload. 20 a minute          |
-| `DELETE /uploads/post-images/:name` | profile | 204. Deletes one of your uploads before it's posted  |
+| Endpoint                            | Auth    | Answers                                                         |
+| ----------------------------------- | ------- | --------------------------------------------------------------- |
+| `POST /posts`                       | profile | 201 `Post`. 10 a minute per account, then 429                   |
+| `GET /github/repos/:owner/:name`    | profile | The `Repo` card for a public repository. 30 a minute            |
+| `POST /uploads/post-images`         | profile | 201 a signed Cloudinary upload. 20 a minute                     |
+| `POST /uploads/profile-images`      | profile | The same for `{ kind: 'avatar' \| 'cover' }`, in the same limit |
+| `DELETE /uploads/post-images/:name` | profile | 204. Deletes one of your uploads before it's posted             |
 
 `POST /posts` takes `{ body, tags?, attachment? }`:
 
@@ -370,6 +410,11 @@ GitHub lookups are cached in Redis for 10 minutes. Errors:
   `GITHUB_API_TOKEN` and 5,000 with any personal access token.
 - 502 `GITHUB_UNAVAILABLE`.
 
+Profile images work the same way: `PATCH /users/me` takes the uploaded URL as `avatarUrl` or
+`coverUrl` (null removes it), only from your own `avatars/<uid>/` or `covers/<uid>/` folder (400
+`IMAGE_URL_INVALID`), and deletes the image it replaces from Cloudinary. If saving fails after the
+upload, the unused file stays there.
+
 Image uploads go straight from the app to Cloudinary. `POST /uploads/post-images` returns
 `{ uploadUrl, fields, name }`. The app posts the file to `uploadUrl` with every field unchanged.
 The fields are signed with the API secret and fix the upload's name to
@@ -381,12 +426,12 @@ Rate limits are a sliding window in Redis (`middleware/rate-limit.ts`). Response
 `RateLimit-*` headers. Over the limit the answer is 429 `RATE_LIMITED` with `Retry-After`. If
 Redis is down, requests go through rather than fail.
 
-| Env var (in `server/.env`) | Effect                                                   |
-| -------------------------- | -------------------------------------------------------- |
-| `CLOUDINARY_CLOUD_NAME`    | Cloudinary account for post images (console > Dashboard) |
-| `CLOUDINARY_API_KEY`       | Its API key. Set all three Cloudinary keys or none       |
-| `CLOUDINARY_API_SECRET`    | Its API secret. Only on the server, never in the app     |
-| `GITHUB_API_TOKEN`         | Optional token for repo lookups (no scopes needed)       |
+| Env var (in `server/.env`) | Effect                                               |
+| -------------------------- | ---------------------------------------------------- |
+| `CLOUDINARY_CLOUD_NAME`    | Cloudinary account for images (console > Dashboard)  |
+| `CLOUDINARY_API_KEY`       | Its API key. Set all three Cloudinary keys or none   |
+| `CLOUDINARY_API_SECRET`    | Its API secret. Only on the server, never in the app |
+| `GITHUB_API_TOKEN`         | Optional token for repo lookups (no scopes needed)   |
 
 ### Feed
 
@@ -478,3 +523,61 @@ by Mara and 3 others".
 
 After pulling this change, run `npm run db:migrate`. It fills in the search columns and builds their
 indexes, which locks `users` and `posts` while it runs.
+
+## Firebase (chat)
+
+Chat lives in Firestore; everything else is in Postgres. `firebase/` has the security rules, the
+index the inbox needs, and their tests. The app's side is in `app/src/lib/chat`: the types, the
+conversation id and the writes the rules accept. The screens use it through
+`app/src/features/messages/api`.
+
+| Document                           | Fields                                                                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conversations/{id}`               | `members` (both uids, sorted), `lastMessage` `{ id, senderId, type, text }`, `updatedAt`, `unread`, `readAt` and `typing` per member              |
+| `conversations/{id}/messages/{id}` | `senderId`, `type` (`text`, `code`, `repo`, `image`), `createdAt`, and `text`, `code` + `lang` + `filename`, `repo` or `imageUrl` + `aspectRatio` |
+| `status/{uid}`                     | `online`, `lastSeen`                                                                                                                              |
+| `chatSettings/{uid}`               | `muted` (conversation ids)                                                                                                                        |
+
+People are identified by Firebase uid here, not by their DevConnect id. A conversation's id is both
+uids, sorted and joined with `_`, so a pair always shares one thread. `text` is the message, or an
+optional caption on the other types.
+
+What the rules enforce:
+
+- Only the two members can read a conversation and its messages. An inbox query has to ask for your
+  own: `where('members', 'array-contains', uid)`, newest `updatedAt` first.
+- A message is saved in the same write as its conversation (`sendMessage`). The sender must be you,
+  the time must be the server's, the preview must match the message, and the other member's unread
+  count goes up by 1.
+- You can clear only your own unread count (`markRead`) and set only your own typing time
+  (`setTyping`), status (`setStatus`) and muted chats (`setMuted`).
+- Any signed-in account can read someone's status, one person at a time. Only you can read your
+  `chatSettings`.
+- Only the sender can edit a message, and only its content, not its type, sender or time
+  (`editMessage`). Nobody can delete messages or conversations yet.
+- Text is at most 2,000 characters and code 5,000. Images must be on `res.cloudinary.com`.
+
+Not covered: any signed-in account can message any other, with no blocking or rate limit, and
+deleting an account leaves its chats in Firestore.
+
+### Rules tests
+
+Needs Node 20+ and Java 21+. The tests run in the Firestore emulator, without signing in to Firebase
+or touching your project.
+
+```bash
+cd firebase
+npm install
+npm test
+```
+
+The app uses Firebase 13, but these tests use 12: the rules testing library for 13 needs Node 24.
+
+### Deploying the rules
+
+1. In the Firebase console, open **Firestore Database** and create the database in **production
+   mode**. Its location can't be changed later.
+2. From `firebase/`, run `npx firebase login`, then
+   `npx firebase deploy --only firestore --project <your project ID>`. It uploads the rules and the index.
+
+Deploy again after changing `firestore.rules`.

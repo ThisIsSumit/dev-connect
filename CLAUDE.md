@@ -22,7 +22,17 @@ ESM with relative `.js` imports (no path aliases). Layers: `routes/` (HTTP only)
   emits `DESC NULLS LAST`, which `order by … desc` can't use, so Postgres sorts every row instead.
 - Auth: `requireAuth()` (profile required, else 403 `PROFILE_REQUIRED`), `requireAuth({ profile: false })`
   for sign-up routes, `optionalAuth` for public routes that personalise. Read `currentUser(req)` / `currentProfile(req)`.
+- Image uploads are signed with `signUpload` (`services/images.service.ts`) into a folder per user, and saved URLs are
+  checked with `checkImageUrl`. Post images, profile photos and covers all work this way.
 - `npm run db:seed` loads `app/src/mocks` (users, posts, jobs, notifications) and wipes the database first.
+
+Chat is in Firestore, everything else in Postgres. Rules, index and tests are in `firebase/` (`npm test` there
+needs Java). The document types and the only writes the rules accept are in `app/src/lib/chat`: change them
+and `firestore.rules` together, with a test.
+The Messages hooks in `app/src/features/messages/api` don't use TanStack Query: `live-*.ts` are `onSnapshot`
+listeners and `mock.ts` the same hooks on mock data, and `messages.ts` picks one. Screens take their hooks from `messages.ts`.
+Unsent messages are in `lib/stores/outbox` and keep their id when retried, so nothing is sent twice.
+Never use FlashList's `inverted`: it measures wrongly on the web. The thread starts at its last row instead.
 
 Commands (run from `server/`): `npm run dev`, `npm run lint`, `npm run typecheck`, `npm test`,
 `npm run db:up`, `npm run db:migrate`, `npm run db:seed`. Run lint, typecheck and tests before calling a server task done.
@@ -60,6 +70,8 @@ These apply to the mobile app (`app/`).
   `errorMessage(error)` and the `QueryState` component.
 - Mutations stay optimistic: update the zustand store first, call the API only when the feature is
   live, and roll back on error.
+- Pass `uri={user.avatarUrl}` wherever `Avatar` (or `ListRow`'s `avatar`) shows a person. `useProfileImage(kind)`
+  changes your own photo or cover.
 - Auth lives in `lib/auth` (Firebase) and `lib/stores/auth` (zustand: `status`, `user`). `useAuthSession`
   wires the API client's token provider and unauthorized handler and clears cached queries when the
   user changes. Route guards are `Stack.Protected` in `app/_layout.tsx`: new signed-in screens go in
