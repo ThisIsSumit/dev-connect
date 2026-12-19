@@ -9,6 +9,7 @@ export const NOTIFICATION_KINDS = [
   'reposts',
   'follows',
   'jobs',
+  'messages',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationSettings = Readonly<Record<NotificationKind, boolean>>;
@@ -20,6 +21,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   reposts: true,
   follows: true,
   jobs: true,
+  messages: true,
 };
 
 /**

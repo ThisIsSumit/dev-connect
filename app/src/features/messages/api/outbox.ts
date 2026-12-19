@@ -7,6 +7,7 @@ import { deletePostImage, uploadPostImage } from '@/lib/storage';
 import { type OutboxItem, useOutbox } from '@/lib/stores/outbox';
 
 import { chatError } from './convert';
+import { announceSent } from './push';
 import { type RepoLookup, withRepoCard } from './repo-link';
 import type { Draft } from './types';
 
@@ -45,6 +46,7 @@ async function deliver(item: OutboxItem, lookup: RepoLookup): Promise<void> {
     if (!find(item.id)) return;
     await sendMessage(db, { from: item.from, to: item.to, content, id: item.id }).sent;
     remove(item.id);
+    void announceSent(item.conversationId, item.id);
   } catch (error) {
     void chatError(error);
     if (!find(item.id)) return;
@@ -90,6 +92,7 @@ export async function retryFromOutbox(id: string, lookup: RepoLookup): Promise<v
   try {
     if (await hasArrived(item)) {
       remove(id);
+      void announceSent(item.conversationId, id);
       return;
     }
   } catch {

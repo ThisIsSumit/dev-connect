@@ -12,6 +12,7 @@ import type { Conversation } from '@/lib/types';
 import { chatError, type ConversationView, toConversationView } from './convert';
 import { usePeople } from './people';
 import { useReportPresence } from './presence';
+import { saveMutedChats } from './push';
 import type { Inbox, LoadState } from './types';
 
 /** Every app start reads this many conversations at most. Older ones open from a profile. */
@@ -87,7 +88,10 @@ export function useLiveChatSession(): void {
       doc(db, 'chatSettings', uid),
       (snapshot) => {
         const settings = snapshot.data() as ChatSettingsDoc | undefined;
-        set({ muted: settings?.muted ?? [] });
+        const muted = settings?.muted ?? [];
+        set({ muted });
+        // Not from this device's memory, which may be older than what the API has.
+        if (!snapshot.metadata.fromCache) void saveMutedChats(uid, muted);
       },
       // Without it nothing is muted, which is no reason to hide the inbox.
       (error) => void chatError(error),

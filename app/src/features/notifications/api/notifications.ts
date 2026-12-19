@@ -1,58 +1,66 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { api, USE_MOCKS, useFeatureQuery } from '@/lib/api';
-import { isUnread, useNotificationStore } from '@/lib/stores/notifications';
-import type { Notification } from '@/lib/types';
+import { api, flattenPages, USE_MOCKS, useFeatureInfiniteQuery } from '@/lib/api';
+import { isUnread, type ReadState, useNotificationStore } from '@/lib/stores/notifications';
+import type { Notification, Page } from '@/lib/types';
 import { notifications } from '@/mocks';
 
-const NONE: readonly Notification[] = [];
+export type NotificationFilter = 'all' | 'mention' | 'job';
 
-/** GET /notifications → Notification[], newest first. */
-export function useNotifications() {
-  return useFeatureQuery<readonly Notification[]>({
+/** GET /notifications also counts everything unread, on every page. */
+type NotificationsPage = Page<Notification> & { unreadCount?: number };
+
+/** While the app is open, so the bell's dot also appears without push. */
+const REFRESH_MS = 60_000;
+
+/** GET /notifications?type=&cursor=, newest first, 20 at a time. */
+export function useNotifications(filter: NotificationFilter = 'all') {
+  const type = filter === 'all' ? undefined : filter;
+  return useFeatureInfiniteQuery<Notification>({
     feature: 'notifications',
-    key: ['list'],
-    mock: () => notifications,
-    fetch: (signal) => api.get<readonly Notification[]>('/notifications', { signal }),
+    key: ['pages', filter],
+    mock: () => (type ? notifications.filter((n) => n.type === type) : notifications),
+    fetch: (cursor, signal) =>
+      api.get<NotificationsPage>('/notifications', { query: { type, cursor }, signal }),
+    refetchInterval: REFRESH_MS,
   });
 }
 
-/** For the Feed bell. */
+/** For the Feed bell, and "Mark all read". */
 export function useHasUnreadNotifications(): boolean {
   const { data } = useNotifications();
-  const readIds = useNotificationStore((s) => s.readIds);
-  return (data ?? NONE).some((n) => isUnread(n, readIds));
+  const read = useNotificationStore();
+  const loaded = flattenPages(data);
+  if (loaded.some((n) => isUnread(n, read))) return true;
+  // Older ones than those loaded.
+  const first: NotificationsPage | undefined = data?.pages[0];
+  const unreadCount = first?.unreadCount ?? 0;
+  return read.allReadAt === null && unreadCount > loaded.filter((n) => !n.read).length;
 }
 
 /**
- * Mark notifications read at once; when live, POST /notifications/:id/read (one) or
- * POST /notifications/read-all, and undo if the server refuses.
+ * Marks notifications read at once; when live, POST /notifications/read, undone if the server
+ * refuses.
  */
 export function useMarkNotificationsRead() {
-  const markRead = useNotificationStore((s) => s.markRead);
-  const markUnread = useNotificationStore((s) => s.markUnread);
   const queryClient = useQueryClient();
   const { mutate } = useMutation({
-    mutationFn: async (ids: readonly string[] | 'all') => {
-      if (ids === 'all') {
-        await api.post<void>('/notifications/read-all');
-        return;
-      }
-      await Promise.all(
-        ids.map((id) => api.post<void>(`/notifications/${encodeURIComponent(id)}/read`)),
-      );
-    },
+    mutationFn: (body: { ids: readonly string[] } | { all: true }) =>
+      api.post<void>('/notifications/read', body),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
-  const save = (ids: readonly string[], request: readonly string[] | 'all') => {
-    markRead(ids);
+  const save = (change: () => void, body: { ids: readonly string[] } | { all: true }) => {
+    const before: ReadState = useNotificationStore.getState();
+    change();
     if (USE_MOCKS.notifications) return;
-    mutate(request, { onError: () => markUnread(ids) });
+    mutate(body, { onError: () => useNotificationStore.getState().restore(before) });
   };
 
   return {
-    markRead: (id: string) => save([id], [id]),
-    markAllRead: (ids: readonly string[]) => save(ids, 'all'),
+    markRead: (n: Notification) =>
+      save(() => useNotificationStore.getState().markRead(n), { ids: [n.id] }),
+    markAllRead: (newest: Notification) =>
+      save(() => useNotificationStore.getState().markAllRead(newest.createdAt), { all: true }),
   };
 }

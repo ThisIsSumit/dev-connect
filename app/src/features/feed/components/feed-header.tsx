@@ -29,7 +29,7 @@ export function FeedHeader({ hasUnreadNotifications }: FeedHeaderProps) {
         <IconButton
           icon={Bell}
           color="textSoft"
-          accessibilityLabel="Notifications"
+          accessibilityLabel={hasUnreadNotifications ? 'Notifications, unread' : 'Notifications'}
           badge={hasUnreadNotifications ? 'dot' : undefined}
           onPress={() => router.push('/notifications')}
         />

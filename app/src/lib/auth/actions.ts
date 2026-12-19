@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 
 import { goOffline } from '@/lib/chat/presence';
+import { unregisterFromPush } from '@/lib/push';
 import { useAuthStore, type AuthUser } from '@/lib/stores/auth';
 
 import { getFirebaseAuth, requireFirebaseAuth } from './firebase';
@@ -58,8 +59,18 @@ export async function signInWithGitHubToken(accessToken: string): Promise<void> 
   await signInWithCredential(requireFirebaseAuth(), GithubAuthProvider.credential(accessToken));
 }
 
+let signingOut: Promise<void> | undefined;
+
 /** Signs out of Firebase, or leaves the development guest mode. */
-export async function signOut(): Promise<void> {
+export function signOut(): Promise<void> {
+  // Once at a time: the API refusing the goodbyes below would ask for another.
+  signingOut ??= leave().finally(() => {
+    signingOut = undefined;
+  });
+  return signingOut;
+}
+
+async function leave(): Promise<void> {
   const { guest, leaveGuest } = useAuthStore.getState();
   if (guest) {
     leaveGuest();
@@ -67,7 +78,7 @@ export async function signOut(): Promise<void> {
   }
   const auth = getFirebaseAuth();
   if (!auth) return;
-  await goOffline();
+  await Promise.all([goOffline(), unregisterFromPush()]);
   await firebaseSignOut(auth);
 }
 
@@ -104,6 +115,6 @@ export async function reauthenticateWithPassword(password: string): Promise<void
 export async function deleteFirebaseAccount(): Promise<void> {
   const user = requireFirebaseAuth().currentUser;
   if (!user) return;
-  await goOffline();
+  await Promise.all([goOffline(), unregisterFromPush()]);
   await deleteUser(user);
 }

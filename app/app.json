@@ -43,6 +43,14 @@
           "cameraPermission": false,
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#6E9BFF",
+          "defaultChannel": "activity"
+        }
       ]
     ],
     "experiments": {

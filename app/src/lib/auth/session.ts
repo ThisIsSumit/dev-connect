@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { queryCachePersister, setAuthTokenProvider, setUnauthorizedHandler } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/auth';
 import { useFollowStore } from '@/lib/stores/follow';
+import { useNotificationStore } from '@/lib/stores/notifications';
 import { useOutbox } from '@/lib/stores/outbox';
 import { useProfileImages } from '@/lib/stores/profile-images';
 import { useReactionStore } from '@/lib/stores/reactions';
@@ -42,6 +43,7 @@ export function useAuthSession(): void {
         void queryCachePersister.removeClient();
         useFollowStore.getState().reset();
         useReactionStore.getState().reset();
+        useNotificationStore.getState().reset();
         useOutbox.getState().reset();
         useProfileImages.getState().reset();
       }

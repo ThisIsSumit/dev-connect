@@ -5,6 +5,7 @@ import { BackHandler, TextInput } from 'react-native';
 import { Button, Text } from '@/components/ui';
 import { errorMessage, isApiError } from '@/lib/api';
 import { signOut } from '@/lib/auth';
+import { askForPush } from '@/lib/push';
 import { useAuthUser } from '@/lib/stores/auth';
 
 import { TextLink } from '../../auth/components/text-link';
@@ -115,6 +116,8 @@ export function OnboardingScreen() {
       await createProfile.mutateAsync({ handle, name: name.trim(), skills, openToWork, follow });
       // The guards have already swapped this screen for the Feed; this moves the URL along too.
       router.replace('/');
+      // Now that there's something to be told about, rather than when the app first opens.
+      void askForPush();
     } catch (error) {
       if (isApiError(error) && HANDLE_CONFLICTS.has(error.code)) {
         setHandleTakenError(error.message);

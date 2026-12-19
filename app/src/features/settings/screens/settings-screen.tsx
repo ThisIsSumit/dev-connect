@@ -8,6 +8,7 @@ import { useAuthStore } from '@/lib/stores/auth';
 import { NOTIFICATION_KINDS, type NotificationKind } from '@/lib/stores/notification-settings';
 import { spacing } from '@/theme';
 
+import { usePushPermission } from '../../notifications/hooks/use-push-permission';
 import { useCurrentUser } from '../../profile/api/profile';
 import { useNotificationSettings, useSetNotificationSetting } from '../api/settings';
 import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-group';
@@ -21,6 +22,7 @@ const NOTIFICATION_COPY: Readonly<
   reposts: { title: 'Reposts', description: 'When someone reposts your post.' },
   follows: { title: 'New followers', description: 'When someone follows you.' },
   jobs: { title: 'Job matches', description: 'Jobs that fit your skills.' },
+  messages: { title: 'Messages', description: 'When someone sends you a message.' },
 };
 
 const METHOD_LABEL = { password: 'Email and password', github: 'GitHub', none: 'Guest' } as const;
@@ -33,6 +35,7 @@ export function SettingsScreen() {
   const notifications = useNotificationSettings();
   const switches = notifications.data;
   const setNotification = useSetNotificationSetting();
+  const push = usePushPermission();
 
   const confirmSignOut = () =>
     confirmAction({ title: 'Sign out of DevConnect?', confirmLabel: 'Sign out' }, () => {
@@ -61,6 +64,15 @@ export function SettingsScreen() {
         </SettingsSection>
 
         <SettingsSection title="Notifications">
+          {push.permission === 'ask' || push.permission === 'blocked' ? (
+            <SettingsCard>
+              <SettingsRow
+                label="Notifications on this phone"
+                value="Off"
+                onPress={() => void push.turnOn()}
+              />
+            </SettingsCard>
+          ) : null}
           {switches ? (
             <View style={styles.toggles}>
               {NOTIFICATION_KINDS.map((kind) => (

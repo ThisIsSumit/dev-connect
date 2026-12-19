@@ -9,6 +9,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { ToastHost } from '@/components/ui';
 import { ChatSession } from '@/features/messages/components/chat-session';
+import { PushSession } from '@/features/notifications/components/push-session';
 import { ProfileCheckError } from '@/features/onboarding/components/profile-check-error';
 import { useProfileStatus } from '@/features/onboarding/hooks/use-profile-status';
 import { ApiProvider } from '@/lib/api';
@@ -103,6 +104,7 @@ function RootNavigator() {
   return (
     <>
       {ready ? <ChatSession /> : null}
+      {ready ? <PushSession /> : null}
       <Stack
         screenOptions={{
           headerShown: false,

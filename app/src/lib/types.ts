@@ -179,17 +179,27 @@ export type Conversation = {
 
 type NotificationBase = {
   id: ID;
-  actor: User;
   createdAt: ISODateString;
   read: boolean;
 };
 
-export type Notification =
-  | (NotificationBase & { type: 'like' | 'repost'; post: Post })
-  | (NotificationBase & { type: 'comment' | 'mention'; post: Post; excerpt: string })
-  | (NotificationBase & { type: 'follow' })
-  | (NotificationBase & { type: 'star'; repo: Repo })
-  /** A job matching the user's skills; `actor` is whoever posted or shared it. */
-  | (NotificationBase & { type: 'job'; job: Job });
+export type Notification = NotificationBase &
+  (
+    | {
+        /** One for all the likes (or reposts) of a post. */
+        type: 'like' | 'repost';
+        /** The latest person. */
+        actor: User;
+        /** How many more there are. */
+        others: number;
+        post: Post;
+      }
+    | { type: 'comment'; actor: User; post: Post; excerpt: string }
+    | { type: 'mention'; actor: User; post: Post; source: 'post' | 'comment'; excerpt: string }
+    | { type: 'follow'; actor: User }
+    | { type: 'star'; actor: User; repo: Repo }
+    /** A job matching the user's skills. */
+    | { type: 'job'; job: Job }
+  );
 
 export type NotificationType = Notification['type'];

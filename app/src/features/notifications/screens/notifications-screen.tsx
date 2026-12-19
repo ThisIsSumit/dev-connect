@@ -1,102 +1,109 @@
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { Button, Chip, HeaderBar, ListRow, QueryState, Screen, Text } from '@/components/ui';
-import { formatRelativeTime } from '@/lib/format';
+import { Button, Chip, Divider, HeaderBar, QueryState, Screen, Text } from '@/components/ui';
+import { flattenPages } from '@/lib/api';
 import { isUnread, useNotificationStore } from '@/lib/stores/notifications';
 import type { Notification } from '@/lib/types';
-import { colors, radii, spacing, unreadDot } from '@/theme';
+import { opacity, spacing, touchTarget } from '@/theme';
 
-import { FollowButton } from '../../social/components/follow-button';
-import { useMarkNotificationsRead, useNotifications } from '../api/notifications';
-import { NotificationTypeBadge } from '../components/notification-type-badge';
+import { useCurrentUser } from '../../profile/api/profile';
+import {
+  type NotificationFilter,
+  useHasUnreadNotifications,
+  useMarkNotificationsRead,
+  useNotifications,
+} from '../api/notifications';
+import { NotificationRow } from '../components/notification-row';
 
-type Filter = 'all' | 'mentions' | 'jobs';
-
-const FILTERS: readonly { key: Filter; label: string; match: (n: Notification) => boolean }[] = [
-  { key: 'all', label: 'All', match: () => true },
-  { key: 'mentions', label: 'Mentions', match: (n) => n.type === 'mention' },
-  { key: 'jobs', label: 'Jobs', match: (n) => n.type === 'job' },
+const FILTERS: readonly { key: NotificationFilter; label: string; empty: string }[] = [
+  { key: 'all', label: 'All', empty: "You're all caught up." },
+  { key: 'mention', label: 'Mentions', empty: 'No mentions yet.' },
+  { key: 'job', label: 'Jobs', empty: 'No job alerts yet.' },
 ];
 
 type Row =
-  | { type: 'group'; key: string; label: string }
+  | { type: 'group'; key: string; label: string; divider: boolean }
   | { type: 'notification'; key: string; notification: Notification; unread: boolean };
 
-function describe(n: Notification): { title: string; detail?: string } {
-  const who = n.actor.name;
-  switch (n.type) {
-    case 'like':
-      return { title: `${who} liked your post`, detail: n.post.body };
-    case 'repost':
-      return { title: `${who} reposted your post`, detail: n.post.body };
-    case 'comment':
-      return { title: `${who} commented on your post`, detail: n.excerpt };
-    case 'mention':
-      return { title: `${who} mentioned you`, detail: n.excerpt };
-    case 'follow':
-      return { title: `${who} started following you`, detail: formatRelativeTime(n.createdAt) };
-    case 'star':
-      return { title: `${who} starred ${n.repo.owner}/${n.repo.name}` };
-    case 'job':
-      return {
-        title: `New job: ${n.job.title} at ${n.job.company}`,
-        detail: `${n.job.location} · shared by @${n.actor.handle}`,
-      };
-  }
-}
+const NO_SKILLS: readonly string[] = [];
 
 export default function NotificationsScreen() {
-  const [filter, setFilter] = useState<Filter>('all');
-  const readIds = useNotificationStore((s) => s.readIds);
+  const [filter, setFilter] = useState<NotificationFilter>('all');
+  const read = useNotificationStore();
   const { markRead, markAllRead } = useMarkNotificationsRead();
-  const query = useNotifications();
-  const notifications = query.data ?? [];
+  const anyUnread = useHasUnreadNotifications();
+  const newest = flattenPages(useNotifications().data)[0];
+  const query = useNotifications(filter);
+  const skills = useCurrentUser().data?.skills ?? NO_SKILLS;
 
-  const match = FILTERS.find((f) => f.key === filter)?.match ?? (() => true);
-  const visible = notifications.filter(match);
-  const fresh = visible.filter((n) => isUnread(n, readIds));
-  const earlier = visible.filter((n) => !isUnread(n, readIds));
-  const anyUnread = notifications.some((n) => isUnread(n, readIds));
-
+  // One that moved between pages while loading (a new like) comes twice: the first is right.
+  const seen = new Set<string>();
+  const fresh: Row[] = [];
+  const earlier: Row[] = [];
+  for (const notification of flattenPages(query.data)) {
+    const key = notification.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const unread = isUnread(notification, read);
+    (unread ? fresh : earlier).push({ type: 'notification', key, notification, unread });
+  }
   const rows: Row[] = [
-    ...(fresh.length ? [{ type: 'group', key: 'g_new', label: 'New' } as const] : []),
-    ...fresh.map(
-      (n) => ({ type: 'notification', key: n.id, notification: n, unread: true }) as const,
-    ),
-    ...(earlier.length ? [{ type: 'group', key: 'g_earlier', label: 'Earlier' } as const] : []),
-    ...earlier.map(
-      (n) => ({ type: 'notification', key: n.id, notification: n, unread: false }) as const,
-    ),
+    ...(fresh.length
+      ? [{ type: 'group', key: 'g_new', label: 'New', divider: false } as const]
+      : []),
+    ...fresh,
+    ...(earlier.length
+      ? [{ type: 'group', key: 'g_earlier', label: 'Earlier', divider: fresh.length > 0 } as const]
+      : []),
+    ...earlier,
   ];
 
   const open = (n: Notification) => {
-    markRead(n.id);
-    if (n.type === 'job') {
-      router.push('/discover');
-    } else {
-      router.push({ pathname: '/user/[handle]', params: { handle: n.actor.handle } });
+    if (isUnread(n, read)) markRead(n);
+    switch (n.type) {
+      case 'job':
+        return router.push('/discover');
+      case 'follow':
+      case 'star':
+        return router.push({ pathname: '/user/[handle]', params: { handle: n.actor.handle } });
+      default:
+        return router.push({ pathname: '/post/[id]', params: { id: n.post.id } });
     }
+  };
+  const reply = (n: Notification) => {
+    if (n.type !== 'mention') return;
+    if (isUnread(n, read)) markRead(n);
+    router.push({ pathname: '/post/[id]', params: { id: n.post.id, comment: '1' } });
   };
 
   return (
     <Screen>
       <HeaderBar
-        title="Notifications"
         right={
-          <Button
-            label="Mark all read"
-            variant="ghost"
-            size="sm"
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !anyUnread }}
             disabled={!anyUnread}
-            onPress={() =>
-              markAllRead(notifications.filter((n) => isUnread(n, readIds)).map((n) => n.id))
-            }
-          />
+            onPress={() => newest && markAllRead(newest)}
+            style={({ pressed }) => [
+              styles.markAll,
+              pressed && { opacity: opacity.pressed },
+              !anyUnread && { opacity: opacity.disabled },
+            ]}
+          >
+            <Text variant="headerAction" color="accent">
+              Mark all read
+            </Text>
+          </Pressable>
         }
-      />
+      >
+        <Text variant="wordmark" numberOfLines={1} accessibilityRole="header">
+          Notifications
+        </Text>
+      </HeaderBar>
       <View>
         <ScrollView
           horizontal
@@ -115,13 +122,22 @@ export default function NotificationsScreen() {
         </ScrollView>
       </View>
       <FlashList
+        // Each filter starts at its top.
+        key={filter}
         data={rows}
         keyExtractor={(row) => row.key}
-        getItemType={(row) => row.type}
-        extraData={readIds}
-        renderItem={({ item }) => {
-          if (item.type === 'group') {
-            return (
+        getItemType={(row) => (row.type === 'group' ? 'group' : row.notification.type)}
+        extraData={skills}
+        onEndReached={() => {
+          // Not after a failed page: the Retry row asks first, instead of failing in a loop.
+          if (query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError) {
+            void query.fetchNextPage();
+          }
+        }}
+        renderItem={({ item }) =>
+          item.type === 'group' ? (
+            <>
+              {item.divider ? <Divider /> : null}
               <Text
                 variant="overline"
                 color="muted"
@@ -130,48 +146,21 @@ export default function NotificationsScreen() {
               >
                 {item.label.toUpperCase()}
               </Text>
-            );
-          }
-          const n = item.notification;
-          const { title, detail } = describe(n);
-          return (
-            <ListRow
-              avatar={{ name: n.actor.name, uri: n.actor.avatarUrl }}
-              avatarBadge={
-                <NotificationTypeBadge
-                  type={n.type}
-                  backgroundColor={item.unread ? 'surface' : 'bg'}
-                />
-              }
-              highlighted={item.unread}
-              title={title}
-              titleLines={2}
-              subtitle={detail}
-              subtitleLines={2}
-              onPress={() => open(n)}
-              right={
-                n.type === 'follow' ? (
-                  <FollowButton user={n.actor} followsMe />
-                ) : (
-                  <View style={styles.right}>
-                    <Text variant="meta" color="muted">
-                      {formatRelativeTime(n.createdAt)}
-                    </Text>
-                    {item.unread ? <View style={styles.dot} accessibilityLabel="Unread" /> : null}
-                  </View>
-                )
-              }
+            </>
+          ) : (
+            <NotificationRow
+              notification={item.notification}
+              unread={item.unread}
+              skills={skills}
+              onPress={() => open(item.notification)}
+              onReply={() => reply(item.notification)}
             />
-          );
-        }}
+          )
+        }
         ListEmptyComponent={
           query.status === 'success' ? (
             <Text variant="body" color="muted" align="center" style={styles.empty}>
-              {filter === 'mentions'
-                ? 'No mentions yet.'
-                : filter === 'jobs'
-                  ? 'No job alerts yet.'
-                  : "You're all caught up."}
+              {FILTERS.find((f) => f.key === filter)?.empty}
             </Text>
           ) : (
             <QueryState
@@ -181,20 +170,43 @@ export default function NotificationsScreen() {
             />
           )
         }
+        ListFooterComponent={
+          query.isFetchingNextPage ? (
+            <QueryState status="pending" />
+          ) : query.isFetchNextPageError ? (
+            <View style={styles.retry} accessibilityLiveRegion="polite">
+              <Text variant="caption" color="muted" style={styles.retryText}>
+                {"Couldn't load more."}
+              </Text>
+              <Button
+                label="Retry"
+                variant="outline"
+                size="sm"
+                onPress={() => void query.fetchNextPage()}
+              />
+            </View>
+          ) : null
+        }
       />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { gap: spacing[2], paddingHorizontal: spacing[4], paddingVertical: spacing[2] },
-  group: { paddingHorizontal: spacing[4], paddingTop: spacing[4], paddingBottom: spacing[2] },
-  right: { alignItems: 'flex-end', alignSelf: 'flex-start', gap: spacing[2] },
-  dot: {
-    width: unreadDot,
-    height: unreadDot,
-    borderRadius: radii.full,
-    backgroundColor: colors.accent,
+  markAll: {
+    minHeight: touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing[3.5],
   },
+  chips: { gap: spacing[2], paddingHorizontal: spacing[4], paddingBottom: spacing[2] },
+  group: { paddingHorizontal: spacing[4], paddingTop: spacing[3], paddingBottom: spacing[2] },
   empty: { paddingVertical: spacing[12], paddingHorizontal: spacing[6] },
+  retry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[3],
+    paddingHorizontal: spacing[4],
+    paddingVertical: spacing[3],
+  },
+  retryText: { flex: 1 },
 });

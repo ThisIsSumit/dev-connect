@@ -23,6 +23,7 @@ import {
 } from './mock';
 import { discardFromOutbox, retryFromOutbox, sendFromOutbox } from './outbox';
 import { useLivePresence } from './presence';
+import { useReportOpenChat } from './push';
 import { findRepoLink } from './repo-link';
 import { createTypingReporter } from './typing';
 import type { Chat, Presence, Sender, TypingReporter } from './types';
@@ -133,10 +134,11 @@ function useIsVisible(): boolean {
 
 const useMarkReadWhile = mocked ? useMockMarkRead : useLiveMarkRead;
 
-/** Marks the conversation read for as long as it's on screen. */
+/** Marks the conversation read, and keeps it from pushing to you, for as long as it's on screen. */
 export function useMarkRead(chat: Chat): void {
   const visible = useIsVisible();
   useMarkReadWhile(chat, visible);
+  useReportOpenChat(chat.id, visible);
 }
 
 /** Whether a message you wrote here is waiting to be sent again, for the inbox. */

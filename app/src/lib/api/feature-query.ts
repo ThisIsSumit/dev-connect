@@ -84,6 +84,8 @@ type FeatureInfiniteQuery<TItem> = {
   enabled?: boolean;
   /** Keep live results in the persisted cache (default). */
   persist?: boolean;
+  /** Live data only: refetch this often (ms) while the app is in the foreground. */
+  refetchInterval?: number;
   /** When the key changes, show the last results until the new ones load (`isPlaceholderData`). */
   keepPrevious?: boolean;
 };
@@ -96,6 +98,7 @@ export function useFeatureInfiniteQuery<TItem>({
   fetch,
   enabled,
   persist = true,
+  refetchInterval,
   keepPrevious = false,
 }: FeatureInfiniteQuery<TItem>) {
   const mocked = USE_MOCKS[feature];
@@ -115,6 +118,7 @@ export function useFeatureInfiniteQuery<TItem>({
     staleTime: mocked ? Infinity : undefined,
     meta: { persist: !mocked && persist },
     placeholderData: keepPrevious ? keepPreviousData : undefined,
+    refetchInterval: mocked ? false : refetchInterval,
     enabled,
   });
 }

@@ -33,6 +33,8 @@ export const surfaceColors = {
   coverButton: `${colors.bg}B3`,
   /** Outline of SHIPPED / OPEN TO WORK badges: success at 50%. */
   statusBorder: `${colors.success}80`,
+  /** Unread rows (design/notifications.png). */
+  unreadRow: '#10141C',
   /** "92% stack match" chip fill (design/discover.png). */
   matchFill: '#16291F',
   /** Outline of a code snippet you sent (design/chat.png). Theirs has the usual border. */
@@ -119,6 +121,13 @@ export const typography = {
   name: { fontFamily: fonts.sans.semibold, fontSize: 14, lineHeight: 20 },
   handle: { fontFamily: fonts.mono.regular, fontSize: 12, lineHeight: 16 },
 
+  /** A notification's sentence; names in it are `name`. */
+  notice: { fontFamily: fonts.sans.regular, fontSize: 14, lineHeight: 20 },
+  /** The comment quoted under it. */
+  quote: { fontFamily: fonts.sans.regular, fontSize: 13, lineHeight: 19.5 },
+  /** Accent text button in a header: "Mark all read". */
+  headerAction: { fontFamily: fonts.sans.medium, fontSize: 14, lineHeight: 20 },
+
   /** Button label, md. */
   label: { fontFamily: fonts.sans.semibold, fontSize: 14, lineHeight: 20 },
   /** Button label, lg (auth screens). */
@@ -165,7 +174,7 @@ export const typography = {
   /** Profile name, stack-screen titles. */
   title: { fontFamily: fonts.sans.semibold, fontSize: 21, lineHeight: 26 },
   /** Group labels like NEW / EARLIER, rendered uppercase. */
-  overline: { fontFamily: fonts.mono.semibold, fontSize: 11, lineHeight: 16, letterSpacing: 0.8 },
+  overline: { fontFamily: fonts.sans.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 0.9 },
   /** App wordmark in the Feed header. */
   wordmark: { fontFamily: fonts.sans.bold, fontSize: 20, lineHeight: 26 },
 } as const satisfies Record<string, TypeStyle>;
@@ -472,13 +481,25 @@ export const chat = {
   swipeActionWidth: 88,
 } as const satisfies { headerAvatarSize: AvatarSize } & Record<string, unknown>;
 
+/** Notification rows, measured from design/notifications.png. */
+export const notification = {
+  avatarSize: 44,
+  /** A little under the last line, so a three-line row is as tall as in the design. */
+  textBottom: spacing[0.5],
+} as const satisfies { avatarSize: AvatarSize } & Record<string, unknown>;
+
 /**
- * Notification type badge on the avatar. Its icon is below the 18px minimum in CLAUDE.md, because
- * an 18px icon would cover most of a 40px avatar; check against design/notifications.png.
+ * Notification type badge on the avatar: a rounded square in a ring of the row's background. Its
+ * icon is below the 18px minimum in CLAUDE.md, because an 18px icon would cover most of the avatar.
  */
 export const notificationBadge = {
   size: 20,
+  ring: 2,
+  /** How far the badge, without its ring, sticks out of the avatar. */
+  overhang: 1,
   iconSize: 12,
+  /** Solid icons look bigger. */
+  filledIconSize: 10,
 } as const;
 
 /** Unread dot on list rows. */

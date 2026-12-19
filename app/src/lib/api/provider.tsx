@@ -8,7 +8,7 @@ import { CACHE_MAX_AGE_MS, createQueryClient } from './query-client';
 import { queryCacheStorage } from './storage';
 
 /** Bump when cached response shapes change, so old caches are dropped instead of misread. */
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 export const queryCachePersister = createAsyncStoragePersister({
   storage: queryCacheStorage,
