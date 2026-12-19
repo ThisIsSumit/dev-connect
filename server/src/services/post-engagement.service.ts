@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
 import { bookmarks, comments, likes, posts, reposts } from '../db/schema/index.js';
+import { enqueueNotification } from '../jobs/queues.js';
 import { notFound } from '../lib/errors.js';
 import {
   decodePostCursor,
@@ -40,9 +41,15 @@ export async function setReaction(
   active: boolean,
 ): Promise<ReactionState> {
   const table = TABLES[reaction];
+  let added = false;
   try {
     if (active) {
-      await db.insert(table).values({ userId, postId }).onConflictDoNothing();
+      const rows = await db
+        .insert(table)
+        .values({ userId, postId })
+        .onConflictDoNothing()
+        .returning({ postId: table.postId });
+      added = rows.length > 0;
     } else {
       await db.delete(table).where(and(eq(table.userId, userId), eq(table.postId, postId)));
     }
@@ -59,6 +66,10 @@ export async function setReaction(
     })
     .from(sql`(select 1) as one`);
   if (!row?.exists) throw postNotFound();
+  // Bookmarks are private.
+  if (added && reaction !== 'bookmark') {
+    await enqueueNotification({ type: reaction, actorId: userId, postId });
+  }
   return { active, count: row.count };
 }
 
@@ -136,6 +147,7 @@ export async function createComment(
     throw err;
   }
   if (!row) throw new Error('Insert into comments returned no row');
+  await enqueueNotification({ type: 'comment', commentId: row.id });
   const author = await getUserById(authorId, authorId);
   if (!author) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');
   return { id: row.id, postId, author, body: row.body, createdAt: row.createdAt.toISOString() };

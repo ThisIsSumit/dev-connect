@@ -12,6 +12,7 @@ import {
   reposts,
 } from '../db/schema/index.js';
 import type { Repo } from '../db/schema/posts.js';
+import { enqueueFeedFanout } from '../jobs/queues.js';
 import type { CodeLanguage } from '../lib/code-languages.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import {
@@ -22,7 +23,6 @@ import {
   olderThan,
 } from '../lib/post-cursor.js';
 import { checkPostImageUrl } from '../lib/post-images.js';
-import { fanOutPost } from './following-cache.service.js';
 import { fetchGitHubRepo } from './github-repos.service.js';
 import { getUserById, getUsersByIds, type PublicUser } from './users.service.js';
 
@@ -231,7 +231,7 @@ async function attachmentColumns(
 
 /**
  * Creates a post by `author` and returns it as the feed shows it. Followers' Following caches are
- * updated after it returns (fan-out on write), so posting never waits on Redis.
+ * updated by a background job (fan-out on write), so posting doesn't wait for them.
  */
 export async function createPost(
   author: { id: string; firebaseUid: string },
@@ -255,7 +255,7 @@ export async function createPost(
   const user = await getUserById(author.id, author.id);
   if (!user) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');
 
-  void fanOutPost({ id: row.id, authorId: row.authorId, createdAt: row.createdAt });
+  await enqueueFeedFanout(row.id);
   return toPublicPost(
     {
       post: row,

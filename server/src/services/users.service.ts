@@ -4,6 +4,7 @@ import { db } from '../db/client.js';
 import { qualified } from '../db/qualified.js';
 import { follows, posts, users } from '../db/schema/index.js';
 import { AppError, conflict } from '../lib/errors.js';
+import { enqueueNotification } from '../jobs/queues.js';
 import { isReservedHandle } from '../lib/handles.js';
 import { postgresError } from '../lib/postgres-error.js';
 import { removeProfileImages } from './profile-images.service.js';
@@ -218,7 +219,7 @@ export type NewProfile = {
 export async function createProfile(firebaseUid: string, input: NewProfile): Promise<PublicUser> {
   if (isReservedHandle(input.handle)) throw handleReserved();
 
-  const id = await db
+  const { id, followed } = await db
     .transaction(async (tx) => {
       const [row] = await tx
         .insert(users)
@@ -233,8 +234,9 @@ export async function createProfile(firebaseUid: string, input: NewProfile): Pro
         .returning({ id: users.id });
       if (!row) throw new Error('Insert into users returned no row');
 
+      let targets: { id: string }[] = [];
       if (input.follow.length > 0) {
-        const targets = await tx
+        targets = await tx
           .select({ id: users.id })
           .from(users)
           .where(and(inArray(users.handle, input.follow), ne(users.id, row.id)))
@@ -248,9 +250,12 @@ export async function createProfile(firebaseUid: string, input: NewProfile): Pro
             .onConflictDoNothing();
         }
       }
-      return row.id;
+      return { id: row.id, followed: targets.map((t) => t.id) };
     })
     .catch(rethrowUniqueViolation);
+  await Promise.all(
+    followed.map((userId) => enqueueNotification({ type: 'follow', actorId: id, userId })),
+  );
 
   const user = await getUserById(id, id);
   if (!user) throw new Error(`Profile ${id} vanished after insert`);
@@ -295,8 +300,7 @@ export async function updateProfile(
       );
     })
     .catch(rethrowUniqueViolation);
-  // Not awaited: the change is saved, whatever Cloudinary says.
-  void removeProfileImages(replaced);
+  await removeProfileImages(replaced);
 
   const user = await getUserById(profile.id, profile.id);
   if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'Your profile no longer exists');
@@ -350,5 +354,5 @@ export async function deleteProfile(id: string): Promise<void> {
     .delete(users)
     .where(eq(users.id, id))
     .returning({ avatarUrl: users.avatarUrl, coverUrl: users.coverUrl });
-  if (deleted) void removeProfileImages([deleted.avatarUrl, deleted.coverUrl]);
+  if (deleted) await removeProfileImages([deleted.avatarUrl, deleted.coverUrl]);
 }

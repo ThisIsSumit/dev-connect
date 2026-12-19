@@ -7,16 +7,25 @@ const svc = vi.hoisted(() => ({
   verifyIdToken: vi.fn(),
   findProfileByFirebaseUid: vi.fn(),
   eval: vi.fn(),
+  enqueueImageDeletion: vi.fn(),
+  inUse: vi.fn(),
 }));
 vi.mock('../src/lib/firebase.js', () => ({ verifyIdToken: svc.verifyIdToken }));
 vi.mock('../src/services/users.service.js', () => ({
   findProfileByFirebaseUid: svc.findProfileByFirebaseUid,
 }));
 vi.mock('../src/lib/redis.js', () => ({ redis: { eval: svc.eval } }));
+vi.mock('../src/jobs/queues.js', () => ({ enqueueImageDeletion: svc.enqueueImageDeletion }));
+vi.mock('../src/db/client.js', () => {
+  const chain: Record<string, unknown> = { limit: svc.inUse };
+  for (const step of ['select', 'from', 'leftJoin', 'where']) chain[step] = () => chain;
+  return { db: chain };
+});
 
 const { createApp } = await import('../src/app.js');
 const { createPostImageUpload, deletePostImage } =
   await import('../src/services/post-images.service.js');
+const { deleteUnusedImage, destroyImage } = await import('../src/services/images.service.js');
 
 const config = { cloudName: 'demo-cloud', apiKey: '123456', apiSecret: 'shh' };
 const alex = { id: '7a1c0f0e-0000-4000-8000-000000000001', handle: 'alexchen' };
@@ -75,12 +84,48 @@ describe('createPostImageUpload', () => {
 });
 
 describe('deletePostImage', () => {
+  it('leaves the deleting to the worker', async () => {
+    svc.enqueueImageDeletion.mockResolvedValue(true);
+    await deletePostImage('fb-alex', 'abc', config);
+    expect(svc.enqueueImageDeletion).toHaveBeenCalledWith('posts/fb-alex/abc');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the job can’t be added or there’s no account', async () => {
+    svc.enqueueImageDeletion.mockResolvedValue(false);
+    await expect(deletePostImage('fb-alex', 'abc', config)).rejects.toMatchObject({
+      status: 503,
+      code: 'IMAGES_UNAVAILABLE',
+    });
+    await expect(deletePostImage('fb-alex', 'abc', null)).rejects.toMatchObject({
+      code: 'IMAGES_NOT_CONFIGURED',
+    });
+  });
+});
+
+describe('deleteUnusedImage', () => {
+  it('keeps an image that’s on a profile or post again', async () => {
+    svc.inUse.mockResolvedValue([{ id: alex.id }]);
+    await deleteUnusedImage('avatars/fb-alex/abc');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fails the job when the image can’t be deleted', async () => {
+    svc.inUse.mockResolvedValue([]);
+    // The test setup has no Cloudinary account.
+    await expect(deleteUnusedImage('avatars/fb-alex/abc')).rejects.toMatchObject({
+      code: 'IMAGES_NOT_CONFIGURED',
+    });
+  });
+});
+
+describe('destroyImage', () => {
   const reply = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
   it('destroys the image with a signed request', async () => {
     fetchMock.mockResolvedValue(reply(200, { result: 'ok' }));
-    await deletePostImage('fb-alex', 'abc', config);
+    await destroyImage('posts/fb-alex/abc', config);
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.cloudinary.com/v1_1/demo-cloud/image/destroy');
     const body = Object.fromEntries(init.body as URLSearchParams);
@@ -92,17 +137,17 @@ describe('deletePostImage', () => {
 
   it('treats an image that is already gone as deleted', async () => {
     fetchMock.mockResolvedValue(reply(200, { result: 'not found' }));
-    await expect(deletePostImage('fb-alex', 'abc', config)).resolves.toBeUndefined();
+    await expect(destroyImage('posts/fb-alex/abc', config)).resolves.toBeUndefined();
   });
 
   it('answers 502 IMAGES_UNAVAILABLE when Cloudinary fails', async () => {
     fetchMock.mockResolvedValueOnce(reply(401, { error: { message: 'Invalid Signature' } }));
-    await expect(deletePostImage('fb-alex', 'abc', config)).rejects.toMatchObject({
+    await expect(destroyImage('posts/fb-alex/abc', config)).rejects.toMatchObject({
       status: 502,
       code: 'IMAGES_UNAVAILABLE',
     });
     fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
-    await expect(deletePostImage('fb-alex', 'abc', config)).rejects.toMatchObject({
+    await expect(destroyImage('posts/fb-alex/abc', config)).rejects.toMatchObject({
       code: 'IMAGES_UNAVAILABLE',
     });
   });

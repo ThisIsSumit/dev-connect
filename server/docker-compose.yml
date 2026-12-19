@@ -1,4 +1,5 @@
 # Local Postgres and Redis for development: `npm run db:up` / `npm run db:down`.
+# The background worker in a container: `npm run worker:up`. Or run it here with `npm run worker`.
 # Host ports come from .env (POSTGRES_PORT, REDIS_PORT) so they can move if 5432/6379 are taken.
 name: devconnect
 
@@ -33,6 +34,30 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Runs the jobs the API adds (src/jobs/worker.ts). Run the migrations first: it needs the tables.
+  worker:
+    build: .
+    command: ['node', 'dist/jobs/worker.js']
+    restart: unless-stopped
+    init: true
+    # Longer than the worker's own shutdown timeout, so running jobs can finish.
+    stop_grace_period: 30s
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://devconnect:devconnect@postgres:5432/devconnect
+      REDIS_URL: redis://redis:6379
+      # Required in production mode, though the worker checks no sign-ins.
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-not-used-by-the-worker}
+      # For the media queue. From .env, like the API's.
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   postgres-data:

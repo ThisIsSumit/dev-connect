@@ -1,13 +1,13 @@
+import { enqueueImageDeletion } from '../jobs/queues.js';
 import type { CloudinaryConfig } from '../lib/cloudinary.js';
 import { AppError, badRequest } from '../lib/errors.js';
 import { checkImageUrl, publicIdOf } from '../lib/image-urls.js';
-import { logger } from '../lib/logger.js';
 import {
   PROFILE_IMAGE_TRANSFORMATION,
   type ProfileImageKind,
   profileImageFolder,
 } from '../lib/profile-images.js';
-import { destroyImage, type SignedUpload, signUpload } from './images.service.js';
+import { type SignedUpload, signUpload } from './images.service.js';
 
 /** Signs an upload of a new profile photo or cover. PATCH /users/me then puts it on the profile. */
 export function createProfileImageUpload(
@@ -39,19 +39,17 @@ export function assertOwnProfileImage(
   }
 }
 
-/** Deletes images no profile shows any more. Best effort: a leftover file is harmless. */
+/**
+ * Has the worker delete images no profile shows any more. Never throws: if the job can't be added,
+ * the leftover file is harmless.
+ */
 export async function removeProfileImages(
   urls: readonly (string | null | undefined)[],
 ): Promise<void> {
   await Promise.all(
     urls.map(async (url) => {
       const publicId = url && publicIdOf(url);
-      if (!publicId) return;
-      try {
-        await destroyImage(publicId);
-      } catch (err) {
-        logger.warn({ err, publicId }, 'An old profile image was not deleted');
-      }
+      if (publicId) await enqueueImageDeletion(publicId);
     }),
   );
 }

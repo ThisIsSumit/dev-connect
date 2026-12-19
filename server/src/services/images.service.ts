@@ -1,5 +1,9 @@
 import { randomBytes } from 'node:crypto';
 
+import { and, eq, or, sql } from 'drizzle-orm';
+
+import { db } from '../db/client.js';
+import { posts, users } from '../db/schema/index.js';
 import {
   type CloudinaryConfig,
   cloudinaryConfig,
@@ -22,7 +26,7 @@ export interface SignedUpload {
   name: string;
 }
 
-const notConfigured = () =>
+export const imagesNotConfigured = () =>
   new AppError(503, 'IMAGES_NOT_CONFIGURED', "Image uploads aren't set up on the server yet");
 
 const unixSeconds = () => Math.floor(Date.now() / 1000);
@@ -37,7 +41,7 @@ export function signUpload(
   options: { transformation?: string } = {},
   config: CloudinaryConfig | null = cloudinaryConfig(),
 ): SignedUpload {
-  if (!config) throw notConfigured();
+  if (!config) throw imagesNotConfigured();
   const name = randomBytes(12).toString('hex');
   const params = {
     public_id: `${folder}${name}`,
@@ -64,7 +68,7 @@ export async function destroyImage(
   publicId: string,
   config: CloudinaryConfig | null = cloudinaryConfig(),
 ): Promise<void> {
-  if (!config) throw notConfigured();
+  if (!config) throw imagesNotConfigured();
   const params = {
     public_id: publicId,
     invalidate: 'true',
@@ -96,4 +100,38 @@ export async function destroyImage(
     logger.warn({ status: response.status, result: result?.result }, 'Cloudinary delete failed');
     throw unavailable();
   }
+}
+
+/**
+ * Whether a profile or post of its owner shows this image. Public IDs are
+ * `<avatars|covers|posts>/<firebase uid>/<name>`.
+ */
+async function isImageInUse(publicId: string): Promise<boolean> {
+  const uid = publicId.split('/')[1] ?? '';
+  const shows = (url: typeof users.avatarUrl | typeof users.coverUrl | typeof posts.imageUrl) =>
+    sql<boolean>`strpos(${url}, ${`/${publicId}.`}) > 0`;
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .leftJoin(posts, and(eq(posts.authorId, users.id), shows(posts.imageUrl)))
+    .where(
+      and(
+        eq(users.firebaseUid, uid),
+        or(shows(users.avatarUrl), shows(users.coverUrl), sql`${posts.id} is not null`),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Deletes an image, unless it's been put on a profile or post again since the job was added. The
+ * worker runs it for each media job; deleting twice is fine.
+ */
+export async function deleteUnusedImage(publicId: string): Promise<void> {
+  if (await isImageInUse(publicId)) {
+    logger.info({ publicId }, 'Image is in use again; not deleted');
+    return;
+  }
+  await destroyImage(publicId);
 }

@@ -9,15 +9,20 @@ const redis = vi.hoisted(() => ({
   del: vi.fn(),
   eval: vi.fn(),
 }));
-vi.mock('../src/lib/redis.js', () => ({ redis }));
-const rows = vi.hoisted(() => ({ limit: vi.fn() }));
+const pipeline = vi.hoisted(() => ({ eval: vi.fn(), exec: vi.fn() }));
+vi.mock('../src/lib/redis.js', () => ({ redis: { ...redis, pipeline: () => pipeline } }));
+const rows = vi.hoisted(() => ({ limit: vi.fn(), all: vi.fn() }));
 vi.mock('../src/db/client.js', () => {
-  const chain: Record<string, unknown> = { limit: rows.limit };
+  const chain: Record<string, unknown> = {
+    limit: rows.limit,
+    // Awaiting a query without a limit.
+    then: (resolve: (value: unknown) => void) => resolve(rows.all()),
+  };
   for (const step of ['select', 'from', 'innerJoin', 'where', 'orderBy']) chain[step] = () => chain;
   return { db: chain };
 });
 
-const { forgetFollowingCache, followingCacheKey, readFollowingCache } =
+const { fanOutPost, forgetFollowingCache, followingCacheKey, readFollowingCache } =
   await import('../src/services/following-cache.service.js');
 
 const post = { id: '00000000-0000-4000-8000-000000000001', at: '2026-12-18T10:00:00.000000Z' };
@@ -30,6 +35,43 @@ beforeEach(() => {
   redis.zrange.mockResolvedValue([post.id, score, '~', '-inf']);
   redis.zcard.mockResolvedValue(2);
   rows.limit.mockReset().mockResolvedValue([post]);
+  rows.all.mockReset();
+  pipeline.eval.mockReset();
+  pipeline.exec.mockReset().mockResolvedValue([[null, 1]]);
+});
+
+describe('fanOutPost', () => {
+  const author = { authorId: 'a1', at: post.at, followers: 2 };
+
+  it('adds the post to each follower’s cache, the same way every time', async () => {
+    for (let run = 0; run < 2; run++) {
+      rows.all.mockReturnValueOnce([author]).mockReturnValueOnce([{ id: 'u1' }, { id: 'u2' }]);
+      await fanOutPost(post.id);
+    }
+    const [first, second, ...again] = pipeline.eval.mock.calls;
+    expect(first?.slice(1, 5)).toEqual([1, followingCacheKey('u1'), Number(score), post.id]);
+    expect(second?.[2]).toBe(followingCacheKey('u2'));
+    expect(again).toEqual([first, second]);
+  });
+
+  it.each([
+    ['a deleted post', []],
+    ['nobody to tell', [{ ...author, followers: 0 }]],
+    ['an author too big to fan out', [{ ...author, followers: 5_000 }]],
+  ])('does nothing for %s', async (_label, found) => {
+    rows.all.mockReturnValueOnce(found);
+    await fanOutPost(post.id);
+    expect(pipeline.exec).not.toHaveBeenCalled();
+  });
+
+  it('throws when one cache fails, so the job is retried', async () => {
+    rows.all.mockReturnValueOnce([author]).mockReturnValueOnce([{ id: 'u1' }, { id: 'u2' }]);
+    pipeline.exec.mockResolvedValue([
+      [null, 1],
+      [new Error('READONLY'), null],
+    ]);
+    await expect(fanOutPost(post.id)).rejects.toThrow('READONLY');
+  });
 });
 
 describe('readFollowingCache', () => {

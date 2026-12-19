@@ -19,7 +19,7 @@ import { redis } from '../lib/redis.js';
  * microseconds, so a page is a range query from the cursor down.
  *
  * - Authors with fewer than FANOUT_MAX_FOLLOWERS followers push each new post into every
- *   follower's cache (fan-out on write).
+ *   follower's cache (fan-out on write), as a background job.
  * - Posts by bigger authors never go into caches; the feed reads them from Postgres and merges
  *   them in (merge on read), so one post doesn't mean 100,000 writes.
  * - A cache is built from Postgres the first time it's read, keeps the newest FOLLOWING_CACHE_SIZE
@@ -64,41 +64,39 @@ if size > keep then redis.call('ZREMRANGEBYRANK', KEYS[1], 1, size - keep) end
 return 1`;
 
 /**
- * Fan-out on write: puts a new post into its author's followers' caches. Runs after the post is
- * saved and never throws; a failure only means those followers see it when their cache rebuilds.
+ * Fan-out on write: puts a new post into its author's followers' caches. The worker runs it for
+ * each feed-fanout job (jobs/processors.ts). Adding a post that's already there changes nothing, so
+ * it can run twice. Throws if any cache couldn't be updated, to have the job retried.
  */
-export async function fanOutPost(post: {
-  id: string;
-  authorId: string;
-  createdAt: Date;
-}): Promise<void> {
-  try {
-    const [author] = await db
-      .select({ followers: users.followersCount })
-      .from(users)
-      .where(eq(users.id, post.authorId));
-    if (!author || author.followers === 0 || author.followers >= FANOUT_MAX_FOLLOWERS) return;
+export async function fanOutPost(postId: string): Promise<void> {
+  const [post] = await db
+    .select({ authorId: posts.authorId, at: exactCreatedAt, followers: users.followersCount })
+    .from(posts)
+    .innerJoin(users, eq(users.id, posts.authorId))
+    .where(eq(posts.id, postId));
+  // Deleted meanwhile, or too many followers: the feed merges those posts in when it's read.
+  if (!post || post.followers === 0 || post.followers >= FANOUT_MAX_FOLLOWERS) return;
 
-    const followers = await db
-      .select({ id: follows.followerId })
-      .from(follows)
-      .where(eq(follows.followeeId, post.authorId));
-    const score = keyMicros(post.createdAt.toISOString());
-    const pipeline = redis.pipeline();
-    for (const follower of followers) {
-      pipeline.eval(
-        ADD_IF_CACHED,
-        1,
-        followingCacheKey(follower.id),
-        score,
-        post.id,
-        FOLLOWING_CACHE_SIZE,
-      );
-    }
-    await pipeline.exec();
-  } catch (err) {
-    logger.warn({ err, postId: post.id }, 'Following feed fan-out failed');
+  const followers = await db
+    .select({ id: follows.followerId })
+    .from(follows)
+    .where(eq(follows.followeeId, post.authorId));
+  const score = keyMicros(post.at);
+  const pipeline = redis.pipeline();
+  for (const follower of followers) {
+    pipeline.eval(
+      ADD_IF_CACHED,
+      1,
+      followingCacheKey(follower.id),
+      score,
+      postId,
+      FOLLOWING_CACHE_SIZE,
+    );
   }
+  // A pipeline reports each command's error in its results instead of throwing.
+  const results = (await pipeline.exec()) ?? [];
+  const failed = results.find(([err]) => err)?.[0];
+  if (failed) throw failed;
 }
 
 /** The newest posts by the people `userId` follows who are small enough to fan out. */

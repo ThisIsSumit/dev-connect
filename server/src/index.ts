@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { pool } from './db/client.js';
+import { closeQueues } from './jobs/queues.js';
 import { env } from './lib/env.js';
 import { logger } from './lib/logger.js';
 import { closeRedis, redis } from './lib/redis.js';
@@ -36,6 +37,7 @@ async function shutdown(signal: string): Promise<void> {
     server.close(() => resolve());
     server.closeIdleConnections();
   });
+  await closeQueues();
   await Promise.allSettled([pool.end(), closeRedis()]);
   logger.info('shutdown complete');
   process.exit(0);

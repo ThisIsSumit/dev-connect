@@ -2,6 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
 import { follows, users } from '../db/schema/index.js';
+import { enqueueNotification } from '../jobs/queues.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { decodePostCursor, encodePostCursor, exactTimestamp } from '../lib/post-cursor.js';
 import { isForeignKeyViolation } from '../lib/postgres-error.js';
@@ -51,7 +52,12 @@ export async function setFollow(
     throw err;
   }
   // The Following feed is cached per user and now has the wrong people in it.
-  if (changed.length > 0) await forgetFollowingCache(followerId);
+  if (changed.length > 0) {
+    await forgetFollowingCache(followerId);
+    if (following) {
+      await enqueueNotification({ type: 'follow', actorId: followerId, userId: followeeId });
+    }
+  }
 
   const [followee] = await db
     .select({ followers: users.followersCount })
