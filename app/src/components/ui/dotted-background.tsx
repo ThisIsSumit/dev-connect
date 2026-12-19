@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 
@@ -20,6 +21,8 @@ export function DottedBackground({
   style,
 }: DottedBackgroundProps) {
   const { dotSpacing, dotSize } = profile;
+  // Ids are shared by the whole page on web: with a fixed one, a hidden screen's dots would be used.
+  const id = `dots${useId().replace(/\W/g, '')}`;
   return (
     <View
       accessibilityElementsHidden
@@ -29,7 +32,7 @@ export function DottedBackground({
       <Svg width="100%" height="100%">
         <Defs>
           <Pattern
-            id="dots"
+            id={id}
             y={offsetY % dotSpacing}
             width={dotSpacing}
             height={dotSpacing}
@@ -38,7 +41,7 @@ export function DottedBackground({
             <Circle cx={dotSpacing / 2} cy={dotSpacing / 2} r={dotSize / 2} fill={dotColor} />
           </Pattern>
         </Defs>
-        <Rect width="100%" height="100%" fill="url(#dots)" />
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
       </Svg>
     </View>
   );
