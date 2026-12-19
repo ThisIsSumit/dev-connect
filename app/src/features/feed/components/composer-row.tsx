@@ -28,7 +28,7 @@ export function ComposerRow({ user }: ComposerRowProps) {
 
   return (
     <View style={styles.root}>
-      <Avatar name={user.name} size={composer.avatarSize} />
+      <Avatar name={user.name} uri={user.avatarUrl} size={composer.avatarSize} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Write a post"

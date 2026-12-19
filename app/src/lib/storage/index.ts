@@ -1,8 +1,9 @@
 import { Platform } from 'react-native';
 
 import { api, ApiError } from '@/lib/api';
+import type { ProfileImageKind } from '@/lib/stores/profile-images';
 
-/** What POST /uploads/post-images returns: a signed upload straight to Cloudinary. */
+/** What POST /uploads/… returns: a signed upload straight to Cloudinary. */
 type SignedUpload = {
   uploadUrl: string;
   /** Form fields, signature included. Sent unchanged, or Cloudinary refuses the upload. */
@@ -11,7 +12,7 @@ type SignedUpload = {
 };
 
 export type UploadedImage = {
-  /** Delivery URL, what posts store. */
+  /** Delivery URL, what posts and profiles store. */
   url: string;
   /** The upload's name, to delete it again. */
   path: string;
@@ -46,15 +47,19 @@ async function appendFile(form: FormData, localUri: string): Promise<void> {
 }
 
 /**
- * Uploads a local image to Cloudinary. The API signs the upload into `posts/<uid>/` (it only
- * accepts post images from the poster's own folder), then the file goes straight to Cloudinary.
+ * Uploads a local image to Cloudinary. The API signs the upload into the user's own folder (the
+ * only place it accepts their images from), then the file goes straight to Cloudinary.
  * XMLHttpRequest rather than fetch, for upload progress. `onProgress` gets 0–1.
  */
-export function uploadPostImage(localUri: string, onProgress: (fraction: number) => void): Upload {
+function uploadImage(
+  sign: () => Promise<SignedUpload>,
+  localUri: string,
+  onProgress?: (fraction: number) => void,
+): Upload {
   let cancelled = false;
   let request: XMLHttpRequest | undefined;
   const done = (async () => {
-    const signed = await api.post<SignedUpload>('/uploads/post-images');
+    const signed = await sign();
     if (cancelled) throw new Error('Upload cancelled');
 
     const form = new FormData();
@@ -68,7 +73,7 @@ export function uploadPostImage(localUri: string, onProgress: (fraction: number)
       xhr.open('POST', signed.uploadUrl);
       xhr.timeout = UPLOAD_TIMEOUT_MS;
       xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+        if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
       };
       xhr.onload = () => {
         let body: CloudinaryResponse | null = null;
@@ -101,6 +106,14 @@ export function uploadPostImage(localUri: string, onProgress: (fraction: number)
     },
   };
 }
+
+/** Uploads an image for a post or a chat message. */
+export const uploadPostImage = (localUri: string, onProgress: (fraction: number) => void) =>
+  uploadImage(() => api.post<SignedUpload>('/uploads/post-images'), localUri, onProgress);
+
+/** Uploads a new profile photo or cover. PATCH /users/me then puts it on the profile. */
+export const uploadProfileImage = (kind: ProfileImageKind, localUri: string) =>
+  uploadImage(() => api.post<SignedUpload>('/uploads/profile-images', { kind }), localUri);
 
 /** Removes an upload that won't be posted. Best effort: a leftover file is harmless. */
 export async function deletePostImage(name: string): Promise<void> {

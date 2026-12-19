@@ -210,7 +210,12 @@ function ChatHeader({ chat }: { chat: Chat }) {
         onPress={openProfile}
         style={({ pressed }) => [styles.who, pressed && { opacity: opacity.pressed }]}
       >
-        <Avatar name={name} size={tokens.headerAvatarSize} online={online} />
+        <Avatar
+          name={name}
+          uri={participant.avatarUrl}
+          size={tokens.headerAvatarSize}
+          online={online}
+        />
         <View style={styles.whoText}>
           <Text variant="sectionTitle" numberOfLines={1}>
             {name}

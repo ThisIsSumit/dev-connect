@@ -136,7 +136,7 @@ export default function NotificationsScreen() {
           const { title, detail } = describe(n);
           return (
             <ListRow
-              avatar={{ name: n.actor.name }}
+              avatar={{ name: n.actor.name, uri: n.actor.avatarUrl }}
               avatarBadge={
                 <NotificationTypeBadge
                   type={n.type}

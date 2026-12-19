@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import type { ContributionLevel } from '@/components/ui';
@@ -19,6 +19,7 @@ import {
   type ProfileChanges,
   useProfileEdits,
 } from '@/lib/stores/profile-edits';
+import { applyProfileImages, useProfileImages } from '@/lib/stores/profile-images';
 import type { Page, Post, Repo, User } from '@/lib/types';
 import { allRepos, currentUser, getContributions, getUserByHandle, posts } from '@/mocks';
 
@@ -38,7 +39,7 @@ const userPath = (handle: string) => `/users/${encodeURIComponent(handle)}`;
 export const localProfileKey = () => useAuthStore.getState().user?.uid ?? GUEST_PROFILE_KEY;
 
 /** Mocked: the profile onboarding (or Edit profile) saved for this account, else mock Alex. */
-function mockCurrentUser(): User {
+export function mockCurrentUser(): User {
   return useLocalProfiles.getState().profiles[localProfileKey()] ?? currentUser;
 }
 
@@ -63,17 +64,28 @@ const currentUserQuery = {
 export const currentUserQueryOptions = () => featureQueryOptions<User>(currentUserQuery);
 
 /**
- * GET /users/me → the signed-in user's full profile, with an edit that's still saving applied on
- * top (see useUpdateProfile).
+ * GET /users/me → the signed-in user's full profile, with edits that are still saving applied on
+ * top (see useUpdateProfile and useProfileImage).
  */
 export function useCurrentUser() {
   const query = useFeatureQuery<User>(currentUserQuery);
   const pending = useProfileEdits((s) => s.pending);
-  const data = useMemo(
-    () => (query.data && pending ? applyProfileChanges(query.data, pending) : query.data),
-    [query.data, pending],
-  );
+  const avatar = useProfileImages((s) => s.pending.avatar?.uri);
+  const cover = useProfileImages((s) => s.pending.cover?.uri);
+  const data = useMemo(() => {
+    if (!query.data) return query.data;
+    const edited = pending ? applyProfileChanges(query.data, pending) : query.data;
+    return applyProfileImages(edited, avatar, cover);
+  }, [query.data, pending, avatar, cover]);
   return data === query.data ? query : ({ ...query, data } as typeof query);
+}
+
+/** Reloads your profile wherever else it's shown: by handle, and as the author of posts. */
+export function refreshProfileCopies(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: currentUserQueryOptions().queryKey });
+  void queryClient.invalidateQueries({ queryKey: featureKey('profile', 'user') });
+  void queryClient.invalidateQueries({ queryKey: featureKey('profile', 'posts') });
+  void queryClient.invalidateQueries({ queryKey: ['feed'] });
 }
 
 /**
@@ -109,10 +121,7 @@ export function useUpdateProfile() {
     onSuccess: (user) => {
       queryClient.setQueryData(meKey, user);
       useProfileEdits.getState().succeed();
-      // Other copies of this profile: by handle, and as the author on posts.
-      void queryClient.invalidateQueries({ queryKey: featureKey('profile', 'user') });
-      void queryClient.invalidateQueries({ queryKey: featureKey('profile', 'posts') });
-      void queryClient.invalidateQueries({ queryKey: ['feed'] });
+      refreshProfileCopies(queryClient);
     },
     onError: (error, changes) => {
       useProfileEdits.getState().fail(changes, errorMessage(error));

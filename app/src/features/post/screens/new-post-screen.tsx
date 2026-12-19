@@ -226,7 +226,7 @@ export function NewPostScreen() {
         contentContainerStyle={styles.content}
       >
         <View style={styles.row}>
-          {me ? <Avatar name={me.name} size={postComposer.avatarSize} /> : null}
+          {me ? <Avatar name={me.name} uri={me.avatarUrl} size={postComposer.avatarSize} /> : null}
           <TextInput
             value={draft.body}
             onChangeText={(body) => setDraft((d) => ({ ...d, body }))}

@@ -22,6 +22,7 @@ import { spacing } from '@/theme';
 
 import { MIN_SKILLS, SKILL_OPTIONS } from '../../onboarding/skills';
 import { useCurrentUser, useUpdateProfile } from '../api/profile';
+import { PhotosSection } from '../components/photos-section';
 
 // The server's limits (server/src/routes/users.ts).
 const NAME_MAX = 50;
@@ -150,6 +151,7 @@ function EditProfileForm({ user }: { user: User }) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
+        <PhotosSection user={user} />
         <FormField
           label="Name"
           value={draft.name}

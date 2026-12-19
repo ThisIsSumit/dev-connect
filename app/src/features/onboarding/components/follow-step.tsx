@@ -85,7 +85,7 @@ export function FollowStep({
         const followed = following.has(user.id);
         return (
           <ListRow
-            avatar={{ name: user.name }}
+            avatar={{ name: user.name, uri: user.avatarUrl }}
             avatarSize={44}
             title={user.name}
             titleVariant="rowTitle"

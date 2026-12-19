@@ -1,3 +1,5 @@
+import { Image } from 'expo-image';
+import { useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import {
@@ -15,6 +17,8 @@ import { Text } from './text';
 export type AvatarProps = {
   /** Full name or handle; the initials are taken from it. */
   name: string;
+  /** Their photo. The initials show without one, while it loads and if it can't be loaded. */
+  uri?: string;
   size?: AvatarSize;
   /** Fill colour token. Defaults to one of `avatarFills`, picked from `name` so it's stable. */
   color?: ColorToken;
@@ -63,6 +67,7 @@ function fillFor(name: string): string {
 
 export function Avatar({
   name,
+  uri,
   size = 40,
   color,
   online = false,
@@ -76,6 +81,7 @@ export function Avatar({
   const fill = color ? colors[color] : fillFor(name);
   const initialsColor: ColorToken = color && LIGHT_FILLS.includes(color) ? 'bg' : 'text';
   const { fontSize, dot } = avatarSizes[size];
+  const [brokenUri, setBrokenUri] = useState<string>();
   const outset = ring ? ringWidth + ringGap : 0;
 
   return (
@@ -110,6 +116,15 @@ export function Avatar({
         >
           {getInitials(name)}
         </Text>
+        {uri && uri !== brokenUri ? (
+          <Image
+            source={uri}
+            recyclingKey={uri}
+            contentFit="cover"
+            onError={() => setBrokenUri(uri)}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
       </View>
       {online && (
         <View

@@ -59,7 +59,7 @@ export function PostCard({
         accessibilityLabel={`${author.name}'s profile`}
       >
         {/* No presence dot in the feed (design/feed.png). */}
-        <Avatar name={author.name} size={feed.avatarSize} />
+        <Avatar name={author.name} uri={author.avatarUrl} size={feed.avatarSize} />
       </Pressable>
 
       <View style={styles.content}>

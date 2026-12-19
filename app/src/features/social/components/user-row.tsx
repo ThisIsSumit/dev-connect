@@ -17,7 +17,7 @@ export type UserRowProps = {
 export function UserRow({ user, isMe = false, onOpen }: UserRowProps) {
   return (
     <ListRow
-      avatar={{ name: user.name }}
+      avatar={{ name: user.name, uri: user.avatarUrl }}
       avatarSize={44}
       title={user.name}
       titleVariant="rowTitle"

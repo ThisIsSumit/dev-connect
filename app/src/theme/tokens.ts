@@ -421,6 +421,8 @@ export const profile = {
   avatarRing: 4,
   /** How far the avatar (without ring) rises above the cover's bottom edge. */
   avatarOverlap: 35,
+  /** Camera badge on your own avatar, for changing the photo. */
+  cameraBadgeSize: 28,
   /** Round back / more buttons over the cover, inset from its corner. */
   coverButtonInset: spacing[1.5],
   /** Dotted cover: dot grid spacing and dot size. */

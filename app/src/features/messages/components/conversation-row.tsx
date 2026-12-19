@@ -85,7 +85,7 @@ export function ConversationRow({
       )}
     >
       <ListRow
-        avatar={{ name: participant.name, online }}
+        avatar={{ name: participant.name, uri: participant.avatarUrl, online }}
         title={participant.name}
         subtitle={isTyping ? 'typing…' : unsent ? 'Message not sent' : preview(conversation)}
         subtitleColor={isTyping ? 'accent' : unread && !muted ? 'text' : 'muted'}

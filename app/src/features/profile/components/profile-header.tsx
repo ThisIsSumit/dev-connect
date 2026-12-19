@@ -1,6 +1,14 @@
 import { router } from 'expo-router';
-import { Bookmark, ChevronLeft, Ellipsis, Link2, type LucideIcon } from 'lucide-react-native';
-import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
+import {
+  Bookmark,
+  Camera,
+  ChevronLeft,
+  Ellipsis,
+  ImagePlus,
+  Link2,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { ActivityIndicator, Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -8,7 +16,6 @@ import {
   Button,
   Chip,
   ContributionGraph,
-  DottedBackground,
   Text,
   UnderlineTabs,
   type UnderlineTab,
@@ -17,6 +24,7 @@ import { formatJoined, formatNumber } from '@/lib/format';
 import { useFollowerCount } from '@/lib/stores/follow';
 import type { User } from '@/lib/types';
 import {
+  borderWidth,
   colors,
   icon,
   opacity,
@@ -31,6 +39,8 @@ import {
 import { useChatIdWith } from '../../messages/api/messages';
 import { FollowButton } from '../../social/components/follow-button';
 import { useContributions, useUserRepos } from '../api/profile';
+import { useProfileImage } from '../api/profile-images';
+import { CoverImage } from './cover-image';
 import { SaveFailedBanner } from './save-failed-banner';
 
 export type ProfileTab = 'posts' | 'projects' | 'about';
@@ -56,6 +66,7 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
   const contributions = useContributions(user).data;
   const projects = useUserRepos(user.handle).data?.length ?? 0;
   const chatId = useChatIdWith(user);
+  const coverImage = useProfileImage('cover');
 
   const share = () => {
     void Share.share({ message: `${user.name} (@${user.handle}) on DevConnect` });
@@ -68,7 +79,7 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
     <View>
       {/* The cover runs up behind the status bar; its buttons sit below it. */}
       <View style={{ height: insets.top + profile.coverHeight }}>
-        <DottedBackground offsetY={insets.top} style={StyleSheet.absoluteFill} />
+        <CoverImage uri={user.coverUrl} dotsOffsetY={insets.top} style={StyleSheet.absoluteFill} />
         <View style={[styles.coverButtons, { top: insets.top + profile.coverButtonInset }]}>
           {showBack ? (
             <CoverButton
@@ -82,12 +93,21 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
           )}
           <View style={styles.coverButtonGroup}>
             {isMe ? (
-              <CoverButton
-                icon={Bookmark}
-                iconSize={icon.size.md}
-                accessibilityLabel="Bookmarks"
-                onPress={() => router.push('/bookmarks')}
-              />
+              <>
+                <CoverButton
+                  icon={ImagePlus}
+                  iconSize={icon.size.md}
+                  accessibilityLabel="Change cover image"
+                  busy={coverImage.busy}
+                  onPress={coverImage.change}
+                />
+                <CoverButton
+                  icon={Bookmark}
+                  iconSize={icon.size.md}
+                  accessibilityLabel="Bookmarks"
+                  onPress={() => router.push('/bookmarks')}
+                />
+              </>
             ) : null}
             <CoverButton
               icon={Ellipsis}
@@ -102,7 +122,11 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
       <View style={styles.body}>
         <View style={styles.avatarRow}>
           <View style={styles.avatarRing}>
-            <Avatar name={user.name} size={profile.avatarSize} />
+            {isMe ? (
+              <MyAvatar user={user} />
+            ) : (
+              <Avatar name={user.name} uri={user.avatarUrl} size={profile.avatarSize} />
+            )}
           </View>
           <View style={styles.actions}>
             {isMe ? (
@@ -205,26 +229,59 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
   );
 }
 
+/** Your own photo: pressing it picks a new one. */
+function MyAvatar({ user }: { user: User }) {
+  const { busy, change } = useProfileImage('avatar');
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Change profile photo"
+      accessibilityState={{ busy, disabled: busy }}
+      disabled={busy}
+      onPress={change}
+      style={({ pressed }) => pressed && { opacity: opacity.pressed }}
+    >
+      <Avatar name={user.name} uri={user.avatarUrl} size={profile.avatarSize} />
+      <View style={styles.cameraBadge}>
+        {busy ? (
+          <ActivityIndicator size="small" color={colors.text} />
+        ) : (
+          <Camera size={icon.size.xs} strokeWidth={icon.strokeWidth} color={colors.text} />
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
 /** Round 44pt button over the cover, on a translucent background. */
 function CoverButton({
   icon: Icon,
   iconSize,
   accessibilityLabel,
+  busy = false,
   onPress,
 }: {
   icon: LucideIcon;
   iconSize: number;
   accessibilityLabel: string;
+  /** Shows a spinner and ignores presses. */
+  busy?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ busy, disabled: busy }}
+      disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.coverButton, pressed && { opacity: opacity.pressed }]}
     >
-      <Icon size={iconSize} strokeWidth={icon.strokeWidth} color={colors.text} />
+      {busy ? (
+        <ActivityIndicator size="small" color={colors.text} />
+      ) : (
+        <Icon size={iconSize} strokeWidth={icon.strokeWidth} color={colors.text} />
+      )}
     </Pressable>
   );
 }
@@ -300,6 +357,19 @@ const styles = StyleSheet.create({
     padding: profile.avatarRing,
     borderRadius: radii.full,
     backgroundColor: colors.bg,
+  },
+  cameraBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: profile.cameraBadgeSize,
+    height: profile.cameraBadgeSize,
+    borderRadius: radii.full,
+    borderWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
   },
   // Buttons line up with the avatar's bottom edge, not its ring's.
   actions: { flexDirection: 'row', gap: spacing[2], paddingBottom: profile.avatarRing },

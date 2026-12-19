@@ -26,7 +26,7 @@ export function CommentRow({ comment, sending = false, onAuthorPress }: CommentR
         accessibilityRole={onAuthorPress ? 'button' : undefined}
         accessibilityLabel={`${author.name}'s profile`}
       >
-        <Avatar name={author.name} size={tokens.avatarSize} />
+        <Avatar name={author.name} uri={author.avatarUrl} size={tokens.avatarSize} />
       </Pressable>
       <View style={styles.content}>
         <View style={styles.header}>

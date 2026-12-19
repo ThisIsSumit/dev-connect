@@ -37,6 +37,7 @@ function RouterTabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
       onCreatePress={() => router.push('/post/new')}
       unreadMessages={unreadMessages}
       profileName={me?.name ?? ''}
+      profileAvatarUrl={me?.avatarUrl}
     />
   );
 }

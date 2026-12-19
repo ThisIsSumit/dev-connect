@@ -26,6 +26,10 @@ export type User = {
   bio?: string;
   location?: string;
   website?: string;
+  /** Their photo. Without one, the avatar shows their initials. */
+  avatarUrl?: string;
+  /** The image behind their profile header. Without one, it's the dotted cover. */
+  coverUrl?: string;
   online?: boolean;
   openToWork?: boolean;
   skills: readonly string[];

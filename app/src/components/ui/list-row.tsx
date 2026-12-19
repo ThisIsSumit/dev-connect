@@ -14,7 +14,7 @@ import { Avatar } from './avatar';
 import { Text } from './text';
 
 export type ListRowProps = {
-  avatar: { name: string; online?: boolean };
+  avatar: { name: string; uri?: string; online?: boolean };
   /** Defaults to 40. Discover uses 44. */
   avatarSize?: AvatarSize;
   title: string;
@@ -79,6 +79,7 @@ export function ListRow({
         <View>
           <Avatar
             name={avatar.name}
+            uri={avatar.uri}
             size={avatarSize}
             online={avatar.online}
             backgroundColor={highlighted ? 'surface' : 'bg'}

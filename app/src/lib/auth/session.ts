@@ -6,6 +6,7 @@ import { queryCachePersister, setAuthTokenProvider, setUnauthorizedHandler } fro
 import { useAuthStore } from '@/lib/stores/auth';
 import { useFollowStore } from '@/lib/stores/follow';
 import { useOutbox } from '@/lib/stores/outbox';
+import { useProfileImages } from '@/lib/stores/profile-images';
 import { useReactionStore } from '@/lib/stores/reactions';
 
 import { signOut, toAuthUser } from './actions';
@@ -42,6 +43,7 @@ export function useAuthSession(): void {
         useFollowStore.getState().reset();
         useReactionStore.getState().reset();
         useOutbox.getState().reset();
+        useProfileImages.getState().reset();
       }
       previousUid = uid;
       useAuthStore.getState().setUser(user ? toAuthUser(user) : null);

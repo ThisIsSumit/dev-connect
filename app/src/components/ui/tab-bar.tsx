@@ -17,6 +17,7 @@ export type TabBarProps = {
   unreadMessages?: number;
   /** Signed-in user, for the profile tab's avatar. */
   profileName: string;
+  profileAvatarUrl?: string;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -42,6 +43,7 @@ export function TabBar({
   onCreatePress,
   unreadMessages = 0,
   profileName,
+  profileAvatarUrl,
   style,
 }: TabBarProps) {
   const insets = useSafeAreaInsets();
@@ -92,6 +94,7 @@ export function TabBar({
           >
             <Avatar
               name={profileName}
+              uri={profileAvatarUrl}
               size={tabBar.avatarSize}
               ring={activeTab === 'profile'}
               ringColor="accent"

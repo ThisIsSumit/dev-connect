@@ -39,7 +39,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "DevConnect opens your photo library so you can attach an image to a post.",
+          "photosPermission": "DevConnect opens your photo library so you can add images to posts, messages and your profile.",
           "cameraPermission": false,
           "microphonePermission": false
         }

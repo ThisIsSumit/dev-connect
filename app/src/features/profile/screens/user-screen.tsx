@@ -38,7 +38,9 @@ export default function UserScreen() {
     );
   }
 
-  return <ProfileView user={user} isMe={user.id === me?.id} asStackScreen />;
+  // Your own copy has edits that are still saving.
+  const isMe = user.id === me?.id;
+  return <ProfileView user={isMe ? me : user} isMe={isMe} asStackScreen />;
 }
 
 const styles = StyleSheet.create({
