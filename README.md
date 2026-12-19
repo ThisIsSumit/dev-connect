@@ -109,7 +109,7 @@ Onboarding follows the `profile` feature flag:
 ### Profile and settings
 
 With `profile` live, profiles load from the API: the user, their posts (paged), their projects and
-the contribution graph (`GET /users/:handle/activity`, counted in the device's time zone).
+the contribution graph (`GET /users/:handle/activity`): your GitHub contributions if you sign in with GitHub.
 
 - **Edit profile** (the button on your profile) changes name, bio, location, website, skills and
   Open to work. Save is optimistic: the profile shows the change and the screen closes at once. If
@@ -425,6 +425,12 @@ likes the user made that day in `tz` (an IANA zone; default `UTC`). `levels` map
 graph's 5 shades: 0 stays 0, and other days are scaled against the user's busiest day in quarters
 (`server/src/lib/activity.ts`).
 
+People who sign in with GitHub have their GitHub contributions there instead: the same counts and shades as the last
+20 weeks on their GitHub profile, with a row per weekday. Private contributions count only if they show them on GitHub.
+The API takes the GitHub account from the Firebase sign-in, stores its number in `users.github_id` and keeps each graph
+in Redis for 10 minutes. This needs `GITHUB_API_TOKEN`; without it everyone gets their DevConnect activity. If GitHub
+fails, the last known graph is used for up to 7 days, and after that the answer is 502 `GITHUB_UNAVAILABLE`.
+
 Following is by user id and idempotent: doing it twice leaves one follow, and unfollowing someone you
 don't follow is fine. `followers` is their new count. Following yourself is 400
 `CANNOT_FOLLOW_SELF`, and an id that doesn't exist is 404 `USER_NOT_FOUND`. A trigger updates
@@ -492,12 +498,12 @@ Rate limits are a sliding window in Redis (`middleware/rate-limit.ts`). Response
 `RateLimit-*` headers. Over the limit the answer is 429 `RATE_LIMITED` with `Retry-After`. If
 Redis is down, requests go through rather than fail.
 
-| Env var (in `server/.env`) | Effect                                               |
-| -------------------------- | ---------------------------------------------------- |
-| `CLOUDINARY_CLOUD_NAME`    | Cloudinary account for images (console > Dashboard)  |
-| `CLOUDINARY_API_KEY`       | Its API key. Set all three Cloudinary keys or none   |
-| `CLOUDINARY_API_SECRET`    | Its API secret. Only on the server, never in the app |
-| `GITHUB_API_TOKEN`         | Optional token for repo lookups (no scopes needed)   |
+| Env var (in `server/.env`) | Effect                                                             |
+| -------------------------- | ------------------------------------------------------------------ |
+| `CLOUDINARY_CLOUD_NAME`    | Cloudinary account for images (console > Dashboard)                |
+| `CLOUDINARY_API_KEY`       | Its API key. Set all three Cloudinary keys or none                 |
+| `CLOUDINARY_API_SECRET`    | Its API secret. Only on the server, never in the app               |
+| `GITHUB_API_TOKEN`         | Token for GitHub contributions and repo lookups (no scopes needed) |
 
 ### Feed
 
