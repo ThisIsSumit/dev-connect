@@ -169,9 +169,11 @@ async function seed(tx: Tx) {
   let skipped = 0;
   for (const n of mockNotifications) {
     const createdAt = new Date(n.createdAt);
+    const actor = n.type === 'job' ? n.job.postedBy : n.actor;
+    if (!actor) throw new Error(`Seed: nobody posted the job in ${n.id}`);
     const base = {
       userId: me,
-      actorId: userIds.get(n.actor.id),
+      actorId: userIds.get(actor.id),
       readAt: n.read ? createdAt : null,
       createdAt,
     } satisfies Partial<NewNotificationRow>;

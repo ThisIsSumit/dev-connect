@@ -30,8 +30,8 @@ vi.mock('../src/services/feed.service.js', async (importOriginal) => ({
 }));
 
 const { createApp } = await import('../src/app.js');
-const { forYouScore, mergePostKeys, skillTag, SKILL_BOOST } =
-  await import('../src/services/feed.service.js');
+const { skillTag } = await import('../src/lib/skill-tag.js');
+const { forYouScore, mergePostKeys, SKILL_BOOST } = await import('../src/services/feed.service.js');
 
 const alex = { id: '7a1c0f0e-0000-4000-8000-000000000001', handle: 'alexchen' };
 const auth = { Authorization: 'Bearer good' };

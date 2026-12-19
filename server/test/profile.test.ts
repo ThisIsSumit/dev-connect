@@ -25,7 +25,8 @@ vi.mock('../src/services/posts.service.js', () => ({ listPostsByAuthor: svc.list
 vi.mock('../src/services/projects.service.js', () => ({ listProjects: svc.listProjects }));
 vi.mock('../src/services/activity.service.js', () => ({ getActivity: svc.getActivity }));
 vi.mock('../src/services/settings.service.js', () => ({
-  NOTIFICATION_KINDS: ['likes', 'comments', 'mentions', 'reposts', 'follows', 'jobs'],
+  NOTIFICATION_KINDS: ['likes', 'comments', 'mentions', 'reposts', 'follows', 'jobs', 'messages'],
+  MUTED_CHATS_MAX: 500,
   getNotificationSettings: svc.getNotificationSettings,
   updateNotificationSettings: svc.updateNotificationSettings,
 }));
@@ -41,6 +42,7 @@ const allOn = {
   reposts: true,
   follows: true,
   jobs: true,
+  messages: true,
 };
 
 beforeEach(() => {

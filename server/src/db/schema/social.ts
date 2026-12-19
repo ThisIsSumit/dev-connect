@@ -37,8 +37,8 @@ export const likes = pgTable(
   (t) => [
     // Also answers "did I like this post?" for the viewer state.
     primaryKey({ columns: [t.userId, t.postId] }),
-    // Like counts and "liked by".
-    index('likes_post_idx').on(t.postId),
+    // Like counts, and who liked a post last.
+    index('likes_post_created_at_idx').on(t.postId, t.createdAt, t.userId),
   ],
 );
 
@@ -58,7 +58,7 @@ export const reposts = pgTable(
   { userId: userRef(), postId: postRef(), createdAt: createdAt() },
   (t) => [
     primaryKey({ columns: [t.userId, t.postId] }),
-    index('reposts_post_idx').on(t.postId),
+    index('reposts_post_created_at_idx').on(t.postId, t.createdAt, t.userId),
     // Reposts appear in the reposter's profile and their followers' feeds.
     index('reposts_user_created_at_idx').on(t.userId, t.createdAt),
   ],

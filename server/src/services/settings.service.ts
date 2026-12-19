@@ -10,6 +10,7 @@ export const NOTIFICATION_KINDS = [
   'reposts',
   'follows',
   'jobs',
+  'messages',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export type NotificationSettings = Record<NotificationKind, boolean>;
@@ -21,7 +22,10 @@ const DEFAULTS: NotificationSettings = {
   reposts: true,
   follows: true,
   jobs: true,
+  messages: true,
 };
+
+export const MUTED_CHATS_MAX = 500;
 
 function pick(row: NotificationSettings): NotificationSettings {
   return Object.fromEntries(NOTIFICATION_KINDS.map((k) => [k, row[k]])) as NotificationSettings;
@@ -52,4 +56,20 @@ export async function updateNotificationSettings(
     .returning();
   if (!row) throw new Error('Upsert into notification_settings returned no row');
   return pick(row);
+}
+
+/** Conversations the user muted in the app, so they don't push. Replaces the whole list. */
+export async function saveMutedChats(userId: string, mutedChats: string[]): Promise<void> {
+  await db
+    .insert(notificationSettings)
+    .values({ ...DEFAULTS, userId, mutedChats })
+    .onConflictDoUpdate({ target: notificationSettings.userId, set: { mutedChats } });
+}
+
+export async function isChatMuted(userId: string, conversationId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ mutedChats: notificationSettings.mutedChats })
+    .from(notificationSettings)
+    .where(eq(notificationSettings.userId, userId));
+  return row?.mutedChats.includes(conversationId) ?? false;
 }

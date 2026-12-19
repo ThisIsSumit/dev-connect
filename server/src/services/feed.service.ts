@@ -18,6 +18,7 @@ import {
   type PostKey,
 } from '../lib/post-cursor.js';
 import { redis } from '../lib/redis.js';
+import { skillTag } from '../lib/skill-tag.js';
 import { FANOUT_MAX_FOLLOWERS, readFollowingCache } from './following-cache.service.js';
 import {
   commentCount,
@@ -155,10 +156,6 @@ export async function tagFeed(viewerId: string, tag: string, cursor?: string): P
 }
 
 // ── For you ──────────────────────────────────────────────────────────────────
-
-/** "React Native" → "react-native", to match post tags (stored lowercase, without #). */
-export const skillTag = (skill: string) =>
-  skill.trim().toLowerCase().replace(/^#+/, '').replace(/\s+/g, '-');
 
 /**
  * The For you score: engagement (likes + comments×2 + reposts×3, plus 1 so new posts can surface)

@@ -1,5 +1,6 @@
 import { boolean, pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+import { textArray } from './columns.js';
 import { users } from './users.js';
 
 /**
@@ -16,6 +17,12 @@ export const notificationSettings = pgTable('notification_settings', {
   reposts: boolean().notNull().default(true),
   follows: boolean().notNull().default(true),
   jobs: boolean().notNull().default(true),
+  messages: boolean().notNull().default(true),
+  /**
+   * Conversations that don't push. Firestore has the list the app shows (chatSettings), which only
+   * its owner can read, so the app sends a copy.
+   */
+  mutedChats: textArray(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 

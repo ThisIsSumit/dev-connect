@@ -17,6 +17,9 @@ export interface DeadLetter {
 
 const BATCH = 100;
 
+/** BullMQ's own ids, as scheduled jobs have, contain ":", which it refuses in ours. */
+const customId = (id: string) => id.replaceAll(':', '.');
+
 async function moveJob(queue: string, job: Job): Promise<void> {
   const jobId = job.id ?? '';
   const failedAt = job.finishedOn ?? job.timestamp;
@@ -31,7 +34,7 @@ async function moveJob(queue: string, job: Job): Promise<void> {
   // Added before it's removed, so a crash in between can't lose it. The id names this failure, so
   // moving it again then changes nothing.
   await getQueue(DEAD_LETTER_QUEUE).add(queue, letter, {
-    jobId: `${queue}.${jobId}.${failedAt}`,
+    jobId: customId(`${queue}.${jobId}.${failedAt}`),
   });
   // Also frees the job's id, so the same work can be queued again.
   await job.remove();
@@ -65,7 +68,7 @@ export async function retryDeadLetters(): Promise<number> {
     const jobs = await getQueue(DEAD_LETTER_QUEUE).getWaiting(0, BATCH - 1);
     for (const job of jobs) {
       const { queue, jobId, data } = job.data as DeadLetter;
-      await getQueue(queue).add(queue, data, { jobId });
+      await getQueue(queue).add(queue, data, { jobId: customId(jobId) });
       await job.remove();
     }
     retried += jobs.length;

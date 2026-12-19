@@ -20,7 +20,7 @@ declare module 'express-serve-static-core' {
 }
 
 /** The token from `Authorization: Bearer <token>`, or null when there's no header. */
-function bearerToken(req: Request): string | null {
+export function bearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header) return null;
   const [scheme, token, ...rest] = header.trim().split(/\s+/);

@@ -112,6 +112,14 @@ describe('the dead-letter list', () => {
     expect(idsIn('feed-fanout')).toEqual(['p1']);
   });
 
+  it('takes scheduled jobs, whose ids have ":" in them', async () => {
+    await q.getQueue('notifications').add('x', {}, { jobId: 'repeat:match-jobs:1' });
+    await moveFailedJobs('notifications');
+    expect(idsIn('dead-letter')).toEqual(['notifications.repeat.match-jobs.1.1800000000000']);
+    await retryDeadLetters();
+    expect(idsIn('notifications')).toEqual(['repeat.match-jobs.1']);
+  });
+
   it('keeps a job in its queue when it can’t be moved', async () => {
     await q.enqueueFeedFanout('p1');
     fake.added.mockRejectedValue(new Error('down'));
@@ -122,12 +130,16 @@ describe('the dead-letter list', () => {
 
 describe('notificationId', () => {
   it('is the same uuid for the same event and differs between events', () => {
-    const like = { type: 'like', actorId: 'u1', postId: 'p1' } as const;
+    const like = { type: 'like', actorId: 'u1', userId: 'me', postId: 'p1' } as const;
     expect(notificationId(like)).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
     );
     expect(notificationId({ ...like })).toBe(notificationId(like));
     expect(notificationId({ ...like, type: 'repost' })).not.toBe(notificationId(like));
-    expect(notificationId({ ...like, actorId: 'u2' })).not.toBe(notificationId(like));
+    // One for all the likes of a post, but one for each person mentioned in it.
+    expect(notificationId({ ...like, actorId: 'u2' })).toBe(notificationId(like));
+    const mention = { ...like, type: 'mention' } as const;
+    expect(notificationId({ ...mention, userId: 'you' })).not.toBe(notificationId(mention));
+    expect(notificationId({ ...mention, commentId: 'c1' })).not.toBe(notificationId(mention));
   });
 });

@@ -13,6 +13,7 @@ import {
   QUEUE_NAMES,
   QUEUE_PREFIX,
   type QueueName,
+  scheduleJobMatches,
 } from './queues.js';
 
 // The background worker, a process of its own: `npm run worker`. The API only adds jobs
@@ -63,6 +64,11 @@ function startWorker<N extends QueueName>(name: N): Worker {
 
 const workers = QUEUE_NAMES.map((name) => startWorker(name));
 logger.info({ queues: QUEUE_NAMES }, `worker started (${env.NODE_ENV})`);
+
+await scheduleJobMatches().catch((err: unknown) => {
+  // Redis keeps the schedule, so this only matters on the very first start.
+  logger.error({ err }, 'Could not schedule job matches');
+});
 
 let shuttingDown = false;
 

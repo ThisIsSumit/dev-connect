@@ -12,9 +12,10 @@ import {
   reposts,
 } from '../db/schema/index.js';
 import type { Repo } from '../db/schema/posts.js';
-import { enqueueFeedFanout } from '../jobs/queues.js';
+import { enqueueFeedFanout, enqueueNotification } from '../jobs/queues.js';
 import type { CodeLanguage } from '../lib/code-languages.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
+import { mentionedHandles } from '../lib/mentions.js';
 import {
   decodePostCursor,
   encodePostCursor,
@@ -256,6 +257,9 @@ export async function createPost(
   if (!user) throw notFound('Your profile no longer exists', 'USER_NOT_FOUND');
 
   await enqueueFeedFanout(row.id);
+  if (mentionedHandles(row.body).length > 0) {
+    await enqueueNotification({ type: 'post', postId: row.id });
+  }
   return toPublicPost(
     {
       post: row,

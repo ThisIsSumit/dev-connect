@@ -8,9 +8,9 @@ import {
   searchQuery,
   searchTerms,
 } from '../lib/search-query.js';
+import { skillTag } from '../lib/skill-tag.js';
 import type { TagCount } from './discover.service.js';
 import { type DiscoverFilters, peopleMatching, postsMatching } from './discover-filters.js';
-import { skillTag } from './feed.service.js';
 import { loadPostsByIds, type Page, type PublicPost } from './posts.service.js';
 import { getUsersByIds, type PublicUser } from './users.service.js';
 

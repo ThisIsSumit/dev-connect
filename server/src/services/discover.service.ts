@@ -3,8 +3,8 @@ import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { comments, follows, posts, users } from '../db/schema/index.js';
 import { textArrayOf } from '../lib/search-query.js';
+import { skillTag } from '../lib/skill-tag.js';
 import { type DiscoverFilters, peopleMatching, postsMatching } from './discover-filters.js';
-import { skillTag } from './feed.service.js';
 import { type FollowSuggestion, getUsersByIds } from './users.service.js';
 
 export const TRENDING_WINDOW_DAYS = 7;

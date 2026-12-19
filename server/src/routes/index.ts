@@ -1,12 +1,15 @@
 import { Router } from 'express';
 
 import { authRouter } from './auth.js';
+import { devicesRouter } from './devices.js';
 import { discoverRouter } from './discover.js';
 import { feedRouter } from './feed.js';
 import { githubRouter } from './github.js';
 import { handlesRouter } from './handles.js';
 import { healthRouter } from './health.js';
 import { meRouter } from './me.js';
+import { messagesRouter } from './messages.js';
+import { notificationsRouter } from './notifications.js';
 import { onboardingRouter } from './onboarding.js';
 import { postsRouter } from './posts.js';
 import { searchRouter } from './search.js';
@@ -28,3 +31,6 @@ router.use('/discover', discoverRouter);
 router.use('/search', searchRouter);
 router.use('/github', githubRouter);
 router.use('/uploads', uploadsRouter);
+router.use('/notifications', notificationsRouter);
+router.use('/devices', devicesRouter);
+router.use('/messages', messagesRouter);

@@ -51,6 +51,16 @@ export const envSchema = z
      */
     GITHUB_API_TOKEN: optionalString,
     /**
+     * Optional Expo access token, needed only once "Enhanced security for push notifications" is
+     * on for the Expo project (expo.dev > Access tokens).
+     */
+    EXPO_ACCESS_TOKEN: optionalString,
+    /**
+     * host:port of the Firestore emulator, e.g. 127.0.0.1:8085, to check chat messages there
+     * instead of in the real project.
+     */
+    FIRESTORE_EMULATOR_HOST: optionalString,
+    /**
      * Cloudinary account for post images (Cloudinary console > Dashboard). The API signs each
      * upload into the poster's own folder; the secret never leaves the server. Set all three or
      * none. Unset: image uploads and image posts answer 503 IMAGES_NOT_CONFIGURED.
@@ -95,6 +105,13 @@ export const envSchema = z
         code: 'custom',
         path: ['FIREBASE_AUTH_EMULATOR_HOST'],
         message: 'must not be set in production (it disables token signature checks)',
+      });
+    }
+    if (env.FIRESTORE_EMULATOR_HOST) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIRESTORE_EMULATOR_HOST'],
+        message: 'must not be set in production',
       });
     }
   });

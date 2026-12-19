@@ -49,7 +49,9 @@ services:
       REDIS_URL: redis://redis:6379
       # Required in production mode, though the worker checks no sign-ins.
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-not-used-by-the-worker}
-      # For the media queue. From .env, like the API's.
+      # For push notifications; optional. From .env, like the API's.
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      # For the media queue.
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
