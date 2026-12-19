@@ -24,6 +24,13 @@ ESM with relative `.js` imports (no path aliases). Layers: `routes/` (HTTP only)
   for sign-up routes, `optionalAuth` for public routes that personalise. Read `currentUser(req)` / `currentProfile(req)`.
 - Image uploads are signed with `signUpload` (`services/images.service.ts`) into a folder per user, and saved URLs are
   checked with `checkImageUrl`. Post images, profile photos and covers all work this way.
+- Slow or retryable work is a BullMQ job. The API only adds jobs, through the `enqueue…` helpers in `jobs/queues.ts`;
+  the worker process (`jobs/worker.ts`) runs the `jobs/processors.ts` entry for the queue. Jobs carry ids only, must be
+  safe to run twice, and throw to be retried (3 times, then the `dead-letter` list). Services never run them inline.
+- Notifications start with an event given to `createNotifications` (`services/notifications.service.ts`) by the worker.
+  Likes and reposts are one row per post; who and how many is read live. What a push says is in `lib/push-content.ts`, and
+  its channels and data must match `app/src/lib/push`. Only the worker sends (`services/push.service.ts`), so a push goes
+  through `enqueuePush` / `enqueueMessagePush`. The message push job is the one job that carries text, for its preview.
 - `npm run db:seed` loads `app/src/mocks` (users, posts, jobs, notifications) and wipes the database first.
 
 Chat is in Firestore, everything else in Postgres. Rules, index and tests are in `firebase/` (`npm test` there
@@ -32,9 +39,10 @@ and `firestore.rules` together, with a test.
 The Messages hooks in `app/src/features/messages/api` don't use TanStack Query: `live-*.ts` are `onSnapshot`
 listeners and `mock.ts` the same hooks on mock data, and `messages.ts` picks one. Screens take their hooks from `messages.ts`.
 Unsent messages are in `lib/stores/outbox` and keep their id when retried, so nothing is sent twice.
+The API can't see chats, so `features/messages/api/push.ts` tells it what was sent, which chat is open and which are muted.
 Never use FlashList's `inverted`: it measures wrongly on the web. The thread starts at its last row instead.
 
-Commands (run from `server/`): `npm run dev`, `npm run lint`, `npm run typecheck`, `npm test`,
+Commands (run from `server/`): `npm run dev`, `npm run worker`, `npm run lint`, `npm run typecheck`, `npm test`,
 `npm run db:up`, `npm run db:migrate`, `npm run db:seed`. Run lint, typecheck and tests before calling a server task done.
 
 # DevConnect rules
@@ -72,6 +80,8 @@ These apply to the mobile app (`app/`).
   live, and roll back on error.
 - Pass `uri={user.avatarUrl}` wherever `Avatar` (or `ListRow`'s `avatar`) shows a person. `useProfileImage(kind)`
   changes your own photo or cover.
+- Push notifications go through `lib/push`, which loads `expo-notifications` on first use: never import that package
+  directly (it warns in Expo Go). Only onboarding's Finish and Settings may ask for permission.
 - Auth lives in `lib/auth` (Firebase) and `lib/stores/auth` (zustand: `status`, `user`). `useAuthSession`
   wires the API client's token provider and unauthorized handler and clears cached queries when the
   user changes. Route guards are `Stack.Protected` in `app/_layout.tsx`: new signed-in screens go in

@@ -36,7 +36,7 @@ All features are mocked by default.
 | `EXPO_PUBLIC_API_URL`         | API base URL. Default: the Metro host on port 3000 (works on a LAN device) |
 
 Features: `feed`, `discover`, `jobs`, `profile`, `social`, `messages`, `notifications`, `posts`. The API has no
-endpoints for `jobs` and `notifications` yet, so leave those out (and don't use `all`). `messages` uses Firestore
+endpoints for `jobs` yet, so leave it out (and don't use `all`). `messages` uses Firestore
 (see [Messages](#messages)). To flip a
 feature's default in code, edit `MOCKED_IN_CODE` in `src/lib/api/config.ts`. Restart Metro with `--clear` after
 changing an `EXPO_PUBLIC_*` value.
@@ -93,7 +93,8 @@ After the first sign-in, an account without a DevConnect profile sees only `/onb
 2. At least 3 skills.
 3. Open to work, and up to 5 suggested developers to follow.
 
-Finish sends everything in one `POST /users/me` and moves on to the Feed. Nothing is saved before
+Finish sends everything in one `POST /users/me` and moves on to the Feed, where the phone asks whether
+DevConnect may send notifications (see [Push notifications](#push-notifications)). Nothing is saved before
 Finish, and Sign out (step 1) returns to Welcome.
 
 Onboarding follows the `profile` feature flag:
@@ -202,9 +203,8 @@ and the mock posts have a few comments. Live, the API also needs `npm run db:mig
   first, 20 at a time. Someone you unfollow in your own list keeps their row until you reopen it,
   so you can undo it.
 
-This follows the `social` feature flag. Notifications still show mock people, who don't exist in
-the API, so following them stays on the device even with `social` live. The same goes for Discover
-until `discover` is live.
+This follows the `social` feature flag. While `notifications` or `discover` is mocked, the people on that
+screen don't exist in the API, so following them stays on the device even with `social` live.
 
 ### Discover and search
 
@@ -230,8 +230,8 @@ photos still come from the API. Before turning it on, create the database and
 [deploy the rules](#deploying-the-rules).
 
 - **Inbox:** your latest 100 conversations, most recent first, with unread counts. Swipe a row left to
-  mute it: it stops counting in the tab badge. Only you can see that it's muted. (There are no push
-  notifications yet.)
+  mute it: it stops counting in the tab badge and stops sending push notifications. Only you can see that it's
+  muted.
 - **Starting a chat:** Message on a profile opens the conversation. It's created with the first
   message.
 - **Sending:** a message shows at once as "Sending…". Offline, it goes out when you're back. If it's
@@ -252,6 +252,37 @@ auth,firestore --project demo-devconnect` from `firebase/`) and set
 
 Seeded people can only be messaged after running `npm run db:seed` again (it wipes the database).
 
+### Push notifications
+
+With `notifications` in `EXPO_PUBLIC_LIVE_FEATURES`, the phone shows likes, comments, reposts, follows,
+mentions, messages and job matches, also when the app is closed.
+
+- **Permission** is asked once, after onboarding. Accounts that already have a profile turn it on in
+  Settings: while the phone doesn't allow notifications, there is a "Notifications on this phone" row.
+- **Tapping one** opens the post, profile or chat it's about (Discover for a job) and marks it read.
+- **Signing out** stops them on that phone.
+- **Settings** has a switch per kind. A kind that's off isn't in the Notifications list either. Messages
+  are never in that list: the Messages tab has them.
+
+This needs a real phone (or an emulator with Google Play) and a development build. Expo Go on Android can't
+receive push notifications, and the web version never asks. One-time setup for Android:
+
+1. From `app/`, run `npx eas-cli login` and `npx eas-cli init`. This writes the project id to `app.json`,
+   and without it no phone can register. (Done for this project.)
+2. In the Firebase console, open Project settings > Your apps and add an Android app with the package name in
+   `app.json` (`expo.android.package`). Download `google-services.json` into `app/`. (Done too. If you change
+   the package name, do this again.)
+3. In Project settings > Service accounts, generate a new private key. Upload it on
+   [expo.dev](https://expo.dev) (your project > Credentials > Android > FCM V1 service account key) or with
+   `npx eas-cli credentials`. The key gives full access to the Firebase project: keep it out of the repository.
+4. Make a development build and install it: `npx eas-cli build --profile development --platform android` builds it
+   in the cloud, or `npx expo run:android` with Android Studio. Changes to the native setup need a new
+   build.
+5. Start Metro with `npx expo start` and open the installed DevConnect app on the same Wi-Fi.
+
+The API needs no key. Keep the worker running (`npm run worker` in `server/`), since it sends them. An iPhone
+also needs a paid Apple developer account.
+
 ## Server
 
 Needs Node 20+ and Docker.
@@ -264,6 +295,7 @@ npm run db:up          # Postgres 16 + Redis 7 in Docker, waits until healthy
 npm run db:migrate
 npm run db:seed        # optional: load the app's mock data
 npm run dev            # http://localhost:3000/health
+npm run worker         # in a second terminal: background jobs (or `npm run worker:up` in Docker)
 ```
 
 If something already uses port 5432 or 6379 (for example a local PostgreSQL install), change
@@ -272,7 +304,10 @@ If something already uses port 5432 or 6379 (for example a local PostgreSQL inst
 | Script                                                  | What                                                             |
 | ------------------------------------------------------- | ---------------------------------------------------------------- |
 | `npm run dev`                                           | Start with reload on change (`tsx watch`)                        |
-| `npm run build` / `npm start`                           | Compile to `dist/` / run the compiled server                     |
+| `npm run worker`                                        | Run background jobs, with reload on change                       |
+| `npm run worker:up`                                     | The same in Docker, built from `server/Dockerfile`               |
+| `npm run jobs:dead` / `npm run jobs:retry`              | List the jobs that failed every attempt / put them back          |
+| `npm run build` / `npm start` / `npm run start:worker`  | Compile to `dist/` / run the compiled server / worker            |
 | `npm test`                                              | Vitest + supertest (no database needed)                          |
 | `npm run lint` / `npm run typecheck` / `npm run format` | Code checks                                                      |
 | `npm run db:up` / `npm run db:down`                     | Start / stop the Docker services (data is kept in volumes)       |
@@ -285,10 +320,41 @@ If something already uses port 5432 or 6379 (for example a local PostgreSQL inst
 `status: "degraded"` when Postgres or Redis is unreachable. Every error response has the shape
 `{ "error": { "code": "NOT_FOUND", "message": "…" } }`.
 
+### Background jobs
+
+The API never does slow work itself: it adds a job to a [BullMQ](https://docs.bullmq.io) queue in
+Redis, and a separate process (`server/src/jobs/worker.ts`) runs it. Jobs wait in Redis until a
+worker is running, so without one nobody gets notifications, new posts don't reach Following feeds
+that are already cached, and old images stay on Cloudinary.
+
+| Queue           | Added by                                                 | What the worker does                                                              |
+| --------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `feed-fanout`   | `POST /posts`                                            | Puts the post into the followers' Following caches                                |
+| `notifications` | Likes, reposts, comments, follows, mentions and messages | Saves a `notifications` row and pushes it to the phone, unless the setting is off |
+| `media`         | Replaced or removed images, deleted profiles             | Deletes the image from Cloudinary, unless it's in use                             |
+
+- A job that fails is retried 3 times, after 5, 10 and 20 seconds. Then it moves to the `dead-letter`
+  list with its error. `npm run jobs:dead` shows the list and `npm run jobs:retry` puts everything
+  on it back, once the cause is fixed.
+- Running a job twice gives the same result as running it once. Jobs carry only ids, and the worker reads the
+  rest from Postgres: a like that was taken back before its job ran notifies nobody. Liking again
+  after that doesn't notify twice.
+- If Redis is down when a job is added, the request still succeeds and the job is lost (with a
+  warning in the log). `DELETE /uploads/post-images/:name` is the exception, since the job is all it
+  does: it answers 503 `IMAGES_UNAVAILABLE`.
+- Every 10 minutes the worker itself adds a job that looks for new job matches, and 15 minutes after a push
+  one that asks Expo whether it arrived.
+- The worker finishes its running jobs before it stops. Jobs cut off by a crash are run again.
+
+`docker-compose.yml` has the worker as a service. `npm run db:up` starts only Postgres and Redis;
+`npm run worker:up` adds the worker, with the Cloudinary keys and the optional `EXPO_ACCESS_TOKEN` from
+`server/.env`. Rebuild it (the same
+command) after changing the code.
+
 ### Database
 
 Tables: `users`, `posts`, `follows`, `likes`, `bookmarks`, `reposts`, `comments`, `jobs`,
-`notifications`, `projects`, `notification_settings` (see `server/src/db/schema/`). Like, repost and comment counts are computed from these tables;
+`notifications`, `devices`, `projects`, `notification_settings` (see `server/src/db/schema/`). Like, repost and comment counts are computed from these tables;
 follower and following counts are kept on `users` by a trigger on `follows`. Either way seeded numbers are the real interactions between the 9 mock users, not the
 round numbers the app's mocks display.
 
@@ -412,7 +478,7 @@ GitHub lookups are cached in Redis for 10 minutes. Errors:
 
 Profile images work the same way: `PATCH /users/me` takes the uploaded URL as `avatarUrl` or
 `coverUrl` (null removes it), only from your own `avatars/<uid>/` or `covers/<uid>/` folder (400
-`IMAGE_URL_INVALID`), and deletes the image it replaces from Cloudinary. If saving fails after the
+`IMAGE_URL_INVALID`), and has the worker delete the image it replaces from Cloudinary. If saving fails after the
 upload, the unused file stays there.
 
 Image uploads go straight from the app to Cloudinary. `POST /uploads/post-images` returns
@@ -453,8 +519,8 @@ could skip a post made in the same millisecond as the last one on a page.
 **Following** keeps a per-user cache in Redis: a sorted set of post ids, scored by time.
 
 - When someone with fewer than 5,000 followers posts, the post id is added to each follower's
-  cache (fan-out on write). It runs after `POST /posts` responds, and only touches caches that
-  exist, so inactive users cost nothing.
+  cache (fan-out on write). The worker does it, from the `feed-fanout` queue. It only touches caches
+  that exist, so inactive users cost nothing.
 - Posts by people with 5,000 or more followers never go into caches. Each page reads them from
   Postgres and merges them in (merge on read).
 - A cache is built from Postgres on first read. It keeps the newest 800 posts and expires 24 hours
@@ -496,6 +562,39 @@ that isn't there is fine. `count` is the post's new total. A post that doesn't e
 
 `npm run db:migrate` adds the id (or post id) to the comment and bookmark indexes, so these lists
 page from the index.
+
+### Notifications
+
+| Endpoint                                        | Auth    | Answers                                                                                   |
+| ----------------------------------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `GET /notifications`                            | profile | `{ items, nextCursor, unreadCount }`, newest first. `?type=mention` or `job` for one kind |
+| `POST /notifications/read`                      | profile | 204. `{ ids }` or `{ all: true }`                                                         |
+| `POST /devices`                                 | profile | 204. `{ token, platform }`: this phone's Expo push token                                  |
+| `DELETE /devices/:token`                        | profile | 204. Stops pushes to that phone                                                           |
+| `POST /messages/:conversationId/sent`           | profile | 204. `{ messageId }`: pushes a message you just sent                                      |
+| `PUT /messages/:conversationId/open` (`DELETE`) | profile | 204. You have this chat open (or left it)                                                 |
+| `PUT /messages/muted`                           | profile | 204. `{ conversationIds }`: the chats you muted                                           |
+
+The worker saves and pushes them (see [Background jobs](#background-jobs)), through Expo's push service.
+
+- **Grouping:** all likes of a post are one notification ("Kabir Singh and 47 others liked your post"), and so are
+  its reposts. The name and the number are always the current ones. A new like makes it unread again.
+  The first push waits 10 seconds so that likes close together count as one, and after that a post
+  sends at most one every 10 minutes, which replaces the one on the phone.
+- **Mentions:** `@handle` in a post or comment. Nobody hears twice about one comment: a mention on your own
+  post comes as a mention only.
+- **Job matches:** jobs from the last 24 hours where at least half of the tags are among your skills. There's no way to
+  post a job in the app yet, so they only come from jobs added to the database.
+- **Messages** are in Firestore, which the API doesn't watch. The sender's app says what it sent, and the API
+  reads that message from Firestore with the sender's own sign-in before it pushes anything. If the sender
+  closes the app in that instant, the message arrives but the push doesn't.
+- **Open chats:** the app says every 30 seconds which chat is on screen, and nothing is pushed for it. After a
+  crash that lasts up to 75 seconds.
+- **Phones:** one phone belongs to the account that signed in last. Tokens that Expo calls unregistered are deleted.
+
+After pulling this change, run `npm run db:migrate` and restart the API and the worker (`npm run worker:up`
+for the Docker one: the old version can't save grouped likes). The migration keeps the newest of several like
+or repost notifications for the same post.
 
 ### Discover and search
 
