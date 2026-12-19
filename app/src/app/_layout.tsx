@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { ToastHost } from '@/components/ui';
+import { ChatSession } from '@/features/messages/components/chat-session';
 import { ProfileCheckError } from '@/features/onboarding/components/profile-check-error';
 import { useProfileStatus } from '@/features/onboarding/hooks/use-profile-status';
 import { ApiProvider } from '@/lib/api';
@@ -100,40 +101,43 @@ function RootNavigator() {
   const home = { name: ready ? '(tabs)' : onboarding ? 'onboarding' : '(auth)' };
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: colors.bg },
-      }}
-    >
-      <Stack.Protected guard={ready} redirectTo={home}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="notifications" />
-        <Stack.Screen name="chat/[id]" />
-        <Stack.Screen name="user/[handle]" />
-        <Stack.Screen name="user/[handle]/followers" />
-        <Stack.Screen name="user/[handle]/following" />
-        <Stack.Screen name="post/new" options={{ presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="post/[id]" />
-        <Stack.Screen name="tag/[tag]" />
-        <Stack.Screen name="bookmarks" />
-        <Stack.Screen name="edit-profile" />
-        <Stack.Screen name="settings/index" />
-        <Stack.Screen name="settings/delete-account" />
-      </Stack.Protected>
-      <Stack.Protected guard={onboarding} redirectTo={home}>
-        <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-      </Stack.Protected>
-      <Stack.Protected guard={!signedIn} redirectTo={home}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-      {/* GitHub's OAuth redirect; it only steps back to where the user was. */}
-      <Stack.Screen name="oauth/github" options={{ animation: 'none' }} />
-      {/* Dev-only component catalogue; unreachable in release builds. */}
-      <Stack.Protected guard={__DEV__}>
-        <Stack.Screen name="storybook" />
-      </Stack.Protected>
-    </Stack>
+    <>
+      {ready ? <ChatSession /> : null}
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.bg },
+        }}
+      >
+        <Stack.Protected guard={ready} redirectTo={home}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="notifications" />
+          <Stack.Screen name="chat/[id]" />
+          <Stack.Screen name="user/[handle]" />
+          <Stack.Screen name="user/[handle]/followers" />
+          <Stack.Screen name="user/[handle]/following" />
+          <Stack.Screen name="post/new" options={{ presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="post/[id]" />
+          <Stack.Screen name="tag/[tag]" />
+          <Stack.Screen name="bookmarks" />
+          <Stack.Screen name="edit-profile" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/delete-account" />
+        </Stack.Protected>
+        <Stack.Protected guard={onboarding} redirectTo={home}>
+          <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn} redirectTo={home}>
+          <Stack.Screen name="(auth)" />
+        </Stack.Protected>
+        {/* GitHub's OAuth redirect; it only steps back to where the user was. */}
+        <Stack.Screen name="oauth/github" options={{ animation: 'none' }} />
+        {/* Dev-only component catalogue; unreachable in release builds. */}
+        <Stack.Protected guard={__DEV__}>
+          <Stack.Screen name="storybook" />
+        </Stack.Protected>
+      </Stack>
+    </>
   );
 }
 

@@ -21,7 +21,7 @@ export type TypingIndicatorProps = {
 
 const STEP_MS = 300;
 
-/** Three pulsing dots in a "their" bubble. Static when reduce motion is on. */
+/** Three pulsing dots in a pill on their side (design/chat.png). Static when reduce motion is on. */
 export function TypingIndicator({ name }: TypingIndicatorProps) {
   const reducedMotion = useReducedMotion();
   const a = useSharedValue(0.4);
@@ -77,10 +77,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     flexDirection: 'row',
     gap: spacing[1],
-    paddingHorizontal: spacing[3],
+    paddingHorizontal: spacing[3.5],
     paddingVertical: spacing[3],
-    borderRadius: chat.bubbleRadius,
-    borderBottomLeftRadius: chat.bubbleTailRadius,
+    borderRadius: radii.full,
     backgroundColor: colors.surface2,
   },
   dot: {

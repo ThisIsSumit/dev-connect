@@ -11,6 +11,8 @@ export type CodeEditorProps = {
   language: CodeLanguage;
   filename: string;
   code: string;
+  /** How tall the code can get before it scrolls. */
+  maxHeight?: number;
   onChange: (changes: { language?: CodeLanguage; filename?: string; code?: string }) => void;
   onRemove: () => void;
 };
@@ -21,7 +23,14 @@ const extensionOf = (id: CodeLanguage) => CODE_LANGUAGES.find((l) => l.id === id
  * The code block, editable: a filename bar like the feed's CodeBlock, the language as a row of
  * chips, and a mono editor (no autocorrect, no capitals).
  */
-export function CodeEditor({ language, filename, code, onChange, onRemove }: CodeEditorProps) {
+export function CodeEditor({
+  language,
+  filename,
+  code,
+  maxHeight = postComposer.codeMaxHeight,
+  onChange,
+  onRemove,
+}: CodeEditorProps) {
   return (
     <View style={styles.root}>
       <View style={styles.bar}>
@@ -78,7 +87,7 @@ export function CodeEditor({ language, filename, code, onChange, onRemove }: Cod
         autoComplete="off"
         maxLength={CODE_MAX_LENGTH}
         textAlignVertical="top"
-        style={[styles.input, styles.code]}
+        style={[styles.input, styles.code, { maxHeight }]}
       />
     </View>
   );
@@ -125,7 +134,6 @@ const styles = StyleSheet.create({
   },
   code: {
     minHeight: postComposer.codeMinHeight,
-    maxHeight: postComposer.codeMaxHeight,
     paddingHorizontal: spacing[3],
     paddingVertical: codeBlock.paddingVertical,
     fontFamily: typography.code.fontFamily,

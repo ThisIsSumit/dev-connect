@@ -27,5 +27,10 @@ export const authEmulatorHost = __DEV__
   ? read(process.env.EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST)
   : undefined;
 
+/** host:port of the Firestore emulator. Ignored outside development. */
+export const firestoreEmulatorHost = __DEV__
+  ? read(process.env.EXPO_PUBLIC_FIRESTORE_EMULATOR_HOST)
+  : undefined;
+
 /** GitHub OAuth app client ID. Without it the GitHub button explains what's missing. */
 export const githubClientId = read(process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID);

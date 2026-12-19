@@ -13,14 +13,14 @@ import { ConversationRow } from '../components/conversation-row';
 /** Messages tab: inbox of conversations, most recent first. */
 export default function MessagesScreen() {
   const [query, setQuery] = useState('');
-  const { inbox, status, error, refetch } = useInbox();
+  const { inbox, status, error, retry } = useInbox();
   const q = query.trim().toLowerCase();
   const visible = q
     ? inbox.filter(
         (c) =>
           c.participant.name.toLowerCase().includes(q) ||
           c.participant.handle.toLowerCase().includes(q) ||
-          c.lastMessage.body.toLowerCase().includes(q),
+          c.lastMessage.text.toLowerCase().includes(q),
       )
     : inbox;
 
@@ -48,6 +48,8 @@ export default function MessagesScreen() {
         keyboardShouldPersistTaps="handled"
         renderItem={({ item }) => (
           <ConversationRow
+            // Not reused for someone else: it may be swiped open.
+            key={item.id}
             conversation={item}
             onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
           />
@@ -58,7 +60,7 @@ export default function MessagesScreen() {
               {q ? `No conversations match “${query}”.` : 'No messages yet.'}
             </Text>
           ) : (
-            <QueryState status={status} error={error} onRetry={() => void refetch()} />
+            <QueryState status={status} error={error} onRetry={retry} />
           )
         }
       />

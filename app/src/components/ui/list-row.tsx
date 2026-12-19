@@ -1,5 +1,12 @@
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type AccessibilityActionInfo,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import { colors, feed, opacity, spacing, type AvatarSize, type ColorToken } from '@/theme';
 
@@ -28,8 +35,12 @@ export type ListRowProps = {
   titleLines?: number;
   subtitleLines?: number;
   onPress?: () => void;
+  /** What swiping the row does, for screen readers: they list it under the row's actions. */
+  accessibilityAction?: { label: string; onAction: () => void };
   style?: StyleProp<ViewStyle>;
 };
+
+const ACTION = 'row-action';
 
 /** Avatar + title + mono handle/subtitle + right action. Used by Discover and Notifications. */
 export function ListRow({
@@ -46,8 +57,12 @@ export function ListRow({
   titleLines = 1,
   subtitleLines = 1,
   onPress,
+  accessibilityAction: action,
   style,
 }: ListRowProps) {
+  const actions: AccessibilityActionInfo[] | undefined = action && [
+    { name: ACTION, label: action.label },
+  ];
   return (
     <View style={[styles.root, highlighted && styles.highlighted, style]}>
       {/* The right slot sits outside the pressable so its own buttons stay separately focusable. */}
@@ -55,6 +70,10 @@ export function ListRow({
         disabled={!onPress}
         onPress={onPress}
         accessibilityRole={onPress ? 'button' : undefined}
+        accessibilityActions={actions}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === ACTION) action?.onAction();
+        }}
         style={({ pressed }) => [styles.main, pressed && { opacity: opacity.pressed }]}
       >
         <View>

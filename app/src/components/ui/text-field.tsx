@@ -1,7 +1,8 @@
 import type { LucideIcon } from 'lucide-react-native';
 import { X } from 'lucide-react-native';
-import type { ComponentRef, Ref } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -29,6 +30,8 @@ export type TextFieldProps = Omit<TextInputProps, 'style'> & {
   onClear?: () => void;
   /** `pill` (default) or `search`: the taller, rounded-rectangle Discover search box. */
   variant?: 'pill' | 'search';
+  /** A button at the end of the field. It brings its own padding. */
+  right?: ReactNode;
   containerStyle?: StyleProp<ViewStyle>;
   ref?: Ref<ComponentRef<typeof TextInput>>;
 };
@@ -40,6 +43,7 @@ export function TextField({
   icon: Icon,
   onClear,
   variant = 'pill',
+  right,
   containerStyle,
   multiline,
   value,
@@ -59,6 +63,8 @@ export function TextField({
         ref={ref}
         value={value}
         multiline={multiline}
+        // A browser's text area is two lines tall otherwise. Phones grow it by themselves.
+        rows={Platform.OS === 'web' && multiline ? (value ?? '').split('\n').length : undefined}
         placeholderTextColor={colors.muted}
         selectionColor={colors.accent}
         cursorColor={colors.accent}
@@ -84,6 +90,7 @@ export function TextField({
           />
         </Pressable>
       ) : null}
+      {right}
     </View>
   );
 }

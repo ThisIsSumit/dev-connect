@@ -13,6 +13,8 @@ declare namespace __MetroModuleApi {
     EXPO_PUBLIC_FIREBASE_APP_ID?: string;
     /** host:port of the Firebase Auth emulator, e.g. 127.0.0.1:9099. Development only. */
     EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST?: string;
+    /** Development only: host:port of a local Firestore emulator. */
+    EXPO_PUBLIC_FIRESTORE_EMULATOR_HOST?: string;
     /** Client ID of the GitHub OAuth app. The secret stays on the API (POST /auth/github/token). */
     EXPO_PUBLIC_GITHUB_CLIENT_ID?: string;
   }

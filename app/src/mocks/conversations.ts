@@ -1,4 +1,4 @@
-import type { Conversation, Message, User } from '@/lib/types';
+import type { Conversation, ISODateString, Message, MessagePreview, User } from '@/lib/types';
 
 import { repos } from './posts';
 
@@ -7,8 +7,11 @@ import { currentUser, hana, jonas, mara, priya } from './users';
 
 const ME = currentUser.id;
 
+/** `readAt`: when the person it was sent to read it. */
+export type MockMessage = Message & { readAt?: ISODateString };
+
 /** All messages, oldest first, grouped by conversation id. */
-export const messagesByConversation: Readonly<Record<string, readonly Message[]>> = {
+export const messagesByConversation: Readonly<Record<string, readonly MockMessage[]>> = {
   c_priya: [
     {
       id: 'm1',
@@ -112,6 +115,12 @@ export const messagesByConversation: Readonly<Record<string, readonly Message[]>
   ],
 };
 
+/** What the inbox shows for a message. */
+export function previewOf({ id, senderId, body, code, repo, image }: Message): MessagePreview {
+  const type = code ? 'code' : repo ? 'repo' : image ? 'image' : 'text';
+  return { id, senderId, type, text: body };
+}
+
 function conversation(id: string, participant: User, isTyping = false): Conversation {
   const messages = messagesByConversation[id] ?? [];
   const lastMessage = messages[messages.length - 1];
@@ -119,7 +128,7 @@ function conversation(id: string, participant: User, isTyping = false): Conversa
   return {
     id,
     participant,
-    lastMessage,
+    lastMessage: previewOf(lastMessage),
     unreadCount: messages.filter((m) => m.senderId !== ME && !m.readAt).length,
     updatedAt: lastMessage.sentAt,
     isTyping,

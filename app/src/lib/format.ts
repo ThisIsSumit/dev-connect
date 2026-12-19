@@ -34,6 +34,35 @@ export function formatRelativeTime(date: Date | string | number, now: number = D
   return SHORT_DATE.format(then);
 }
 
+const WEEKDAY = new Intl.DateTimeFormat('en', { weekday: 'long' });
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+const DAY_MS = 86_400_000;
+
+/** "10:24", in the device's time zone. */
+export function formatTime(date: Date | string | number): string {
+  const d = new Date(date);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The day for a chat: "Today", "Yesterday", "Monday" within a week, then "Mar 4". */
+export function formatDay(date: Date | string | number, now: number = Date.now()): string {
+  const then = new Date(date).getTime();
+  // Rounded, because a day is 23 or 25 hours long when the clocks change.
+  const days = Math.round((startOfDay(now) - startOfDay(then)) / DAY_MS);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return days < 7 ? WEEKDAY.format(then) : SHORT_DATE.format(then);
+}
+
+/** "Last seen just now", "Last seen 5m ago", "Last seen Mar 4". */
+export function formatLastSeen(date: Date | string | number, now: number = Date.now()): string {
+  const ago = formatRelativeTime(date, now);
+  if (ago === 'now') return 'Last seen just now';
+  return /^\d+[mhdw]$/.test(ago) ? `Last seen ${ago} ago` : `Last seen ${ago}`;
+}
+
 const CURRENCY_SYMBOL: Readonly<Record<string, string>> = { USD: '$', EUR: '€', GBP: '£' };
 
 /** { min: 95000, max: 125000, currency: 'EUR' } → "€95k–125k". */

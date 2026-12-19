@@ -16,6 +16,8 @@ export type Page<T> = {
 
 export type User = {
   id: ID;
+  /** Their Firebase uid, which chat goes by. Only on a profile you open and on chat partners. */
+  uid?: string;
   name: string;
   /** Without the leading @. */
   handle: string;
@@ -137,21 +139,36 @@ export type Message = {
   senderId: ID;
   body: string;
   code?: CodeSnippet;
-  /** A shared repository, shown as a RepoCard bubble. */
+  /** A shared repository, shown as a card in the bubble. */
   repo?: Repo;
+  image?: { uri: string; aspectRatio?: number };
   sentAt: ISODateString;
-  readAt?: ISODateString;
+  /** Your own messages only: still on its way, or not sent. Left out once the server has it. */
+  delivery?: 'sending' | 'failed';
+};
+
+/** A message as the inbox shows it. */
+export type MessagePreview = {
+  id: ID;
+  senderId: ID;
+  type: 'text' | 'code' | 'repo' | 'image';
+  /** Its text or caption; empty when there is none. */
+  text: string;
 };
 
 export type Conversation = {
   id: ID;
   /** The other person (1:1 chats only for now). */
   participant: User;
-  lastMessage: Message;
+  lastMessage: MessagePreview;
   unreadCount: number;
   updatedAt: ISODateString;
-  /** The other person is typing right now. */
+  /** No unread badge on the Messages tab for this one. */
+  muted?: boolean;
+  /** The other person is typing right now (mock data). */
   isTyping?: boolean;
+  /** When they last reported typing, in ms. Only a recent one means they still are. */
+  typingAt?: number;
 };
 
 // ── Notifications ────────────────────────────────────────────────────────────

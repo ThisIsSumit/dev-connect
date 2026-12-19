@@ -2,13 +2,13 @@
  * Typed mock data for development and /storybook. Swap these for API calls (TanStack Query) later;
  * the shapes match `@/lib/types`.
  */
-import type { Conversation, Message, User } from '@/lib/types';
+import type { Conversation, User } from '@/lib/types';
 
-import { conversations, messagesByConversation } from './conversations';
+import { conversations, messagesByConversation, type MockMessage } from './conversations';
 import { users } from './users';
 
 export { commentsForPost } from './comments';
-export { conversations, messagesByConversation } from './conversations';
+export { conversations, messagesByConversation, previewOf } from './conversations';
 export { mockFollowers, mockFollowing, mockFollows } from './follows';
 export { jobs } from './jobs';
 export { notifications } from './notifications';
@@ -27,6 +27,6 @@ export function getConversation(id: string): Conversation | undefined {
   return conversations.find((c) => c.id === id);
 }
 
-export function getMessages(conversationId: string): readonly Message[] {
+export function getMessages(conversationId: string): readonly MockMessage[] {
   return messagesByConversation[conversationId] ?? [];
 }

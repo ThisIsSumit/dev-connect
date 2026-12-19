@@ -12,6 +12,7 @@ import {
   type User,
 } from 'firebase/auth';
 
+import { goOffline } from '@/lib/chat/presence';
 import { useAuthStore, type AuthUser } from '@/lib/stores/auth';
 
 import { getFirebaseAuth, requireFirebaseAuth } from './firebase';
@@ -65,7 +66,9 @@ export async function signOut(): Promise<void> {
     return;
   }
   const auth = getFirebaseAuth();
-  if (auth) await firebaseSignOut(auth);
+  if (!auth) return;
+  await goOffline();
+  await firebaseSignOut(auth);
 }
 
 /**
@@ -100,5 +103,7 @@ export async function reauthenticateWithPassword(password: string): Promise<void
 /** Deletes the Firebase account, which also signs out. */
 export async function deleteFirebaseAccount(): Promise<void> {
   const user = requireFirebaseAuth().currentUser;
-  if (user) await deleteUser(user);
+  if (!user) return;
+  await goOffline();
+  await deleteUser(user);
 }

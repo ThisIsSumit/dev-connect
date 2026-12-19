@@ -28,7 +28,7 @@ import {
   typography,
 } from '@/theme';
 
-import { useConversations } from '../../messages/api/messages';
+import { useChatIdWith } from '../../messages/api/messages';
 import { FollowButton } from '../../social/components/follow-button';
 import { useContributions, useUserRepos } from '../api/profile';
 import { SaveFailedBanner } from './save-failed-banner';
@@ -55,7 +55,7 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
   const followers = useFollowerCount(user);
   const contributions = useContributions(user).data;
   const projects = useUserRepos(user.handle).data?.length ?? 0;
-  const conversation = useConversations().data?.find((c) => c.participant.id === user.id);
+  const chatId = useChatIdWith(user);
 
   const share = () => {
     void Share.share({ message: `${user.name} (@${user.handle}) on DevConnect` });
@@ -118,10 +118,9 @@ export function ProfileHeader({ user, isMe, showBack, tab, onTabChange }: Profil
                   label="Message"
                   variant="secondary"
                   size="md"
-                  disabled={!conversation}
+                  disabled={!chatId}
                   onPress={() =>
-                    conversation &&
-                    router.push({ pathname: '/chat/[id]', params: { id: conversation.id } })
+                    chatId && router.push({ pathname: '/chat/[id]', params: { id: chatId } })
                   }
                 />
                 <FollowButton user={user} size="md" />

@@ -35,6 +35,8 @@ export const surfaceColors = {
   statusBorder: `${colors.success}80`,
   /** "92% stack match" chip fill (design/discover.png). */
   matchFill: '#16291F',
+  /** Outline of a code snippet you sent (design/chat.png). Theirs has the usual border. */
+  myCodeBorder: '#2B3A5C',
 } as const;
 
 /**
@@ -154,6 +156,8 @@ export const typography = {
   caption: { fontFamily: fonts.sans.regular, fontSize: 13, lineHeight: 18 },
   /** A handle being typed (onboarding): mono at the input size. */
   handleInput: { fontFamily: fonts.mono.regular, fontSize: 15, lineHeight: 20 },
+  /** "Seen 10:31" under a chat message. */
+  seen: { fontFamily: fonts.sans.regular, fontSize: 11, lineHeight: 14 },
   /** Mono metadata: times, counts, repo stats, filenames. */
   meta: { fontFamily: fonts.mono.regular, fontSize: 12, lineHeight: 16 },
   /** owner/name on RepoCard. */
@@ -235,6 +239,7 @@ export const opacity = {
 export const avatarSizes = {
   28: { fontSize: 10.5, dot: 8 },
   36: { fontSize: 12.5, dot: 10 },
+  38: { fontSize: 13, dot: 13 },
   40: { fontSize: 13.5, dot: 10 },
   44: { fontSize: 13, dot: 12 },
   80: { fontSize: 26, dot: 16 },
@@ -431,16 +436,38 @@ export const contributionGraph = {
   radius: 3,
 } as const;
 
-/** Chat bubbles. */
+/** A conversation (design/chat.png). */
 export const chat = {
-  bubbleMaxWidth: '80%',
-  /** Rich bubbles (code, repo) take more width. */
-  richBubbleWidth: '88%',
-  bubbleRadius: radii.card,
-  /** The corner nearest the sender is squared off a bit. */
-  bubbleTailRadius: radii.chipSm,
-  headerAvatarSize: 36,
+  headerHeight: 60,
+  headerAvatarSize: 38,
+  /** Space beside the messages: less than the app's usual 16. */
+  margin: spacing[3],
+  /** 309 of the 366 between the margins. */
+  bubbleMaxWidth: '84.5%',
+  /** Code, repositories and images: always 285 of 366. */
+  richBubbleWidth: '78%',
+  bubbleRadius: 16,
+  /** The corner nearest the sender is squared off. */
+  bubbleTailRadius: 4,
+  bubblePaddingVertical: 9,
+  /** Between messages of one person, and between two people's. */
+  gap: spacing[1.5],
+  groupGap: spacing[3],
   typingDot: 6,
+  /** A new date line after this long without a message. */
+  timeGapMs: 60 * 60_000,
+  /** The bar at the bottom: a 44 field between two round buttons. */
+  barPadding: spacing[2.5],
+  fieldHeight: 44,
+  attachButtonSize: 40,
+  sendButtonSize: 42,
+  /** Very wide and very tall images are cropped to these in the list. */
+  imageRatio: { min: 0.75, max: 2 },
+  /** An attachment waiting above the bar. */
+  attachmentImageHeight: 120,
+  attachmentCodeMaxHeight: 160,
+  /** The Mute button behind an inbox row. */
+  swipeActionWidth: 88,
 } as const satisfies { headerAvatarSize: AvatarSize } & Record<string, unknown>;
 
 /**
