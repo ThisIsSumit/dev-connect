@@ -5,3 +5,5 @@ node_modules/
 .env*.local
 .expo/
 .claude/
+# Firebase service account keys
+*firebase-adminsdk*.json
