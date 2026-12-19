@@ -23,7 +23,7 @@ import { InlineError } from '../../feed/components/inline-error';
 import { useCurrentUser } from '../../profile/api/profile';
 import { newPendingCommentId, useAddComment, useComments, usePost } from '../api/engagement';
 import { CommentRow } from '../components/comment-row';
-import { usePostActions } from '../hooks/use-post-actions';
+import { usePostActions, withCurrentAuthor } from '../hooks/use-post-actions';
 
 /** The API's limit (server/src/routes/posts.ts). */
 export const COMMENT_MAX_LENGTH = 500;
@@ -75,9 +75,9 @@ function Thread({ post: loaded, focusComment }: { post: Post; focusComment: bool
   for (const c of flattenPages(comments.data)) {
     if (seen.has(c.id)) continue;
     seen.add(c.id);
-    rows.push({ comment: c, sending: false });
+    rows.push({ comment: withCurrentAuthor(c, me), sending: false });
   }
-  for (const c of sending) rows.push({ comment: c, sending: true });
+  for (const c of sending) rows.push({ comment: withCurrentAuthor(c, me), sending: true });
 
   const body = draft.trim();
   const canSend = Boolean(me) && body.length > 0;

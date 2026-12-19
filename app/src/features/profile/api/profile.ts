@@ -80,12 +80,14 @@ export function useCurrentUser() {
   return data === query.data ? query : ({ ...query, data } as typeof query);
 }
 
-/** Reloads your profile wherever else it's shown: by handle, and as the author of posts. */
+/** Reloads your profile wherever else it's shown: by handle, on posts and comments, in people lists. */
 export function refreshProfileCopies(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: currentUserQueryOptions().queryKey });
   void queryClient.invalidateQueries({ queryKey: featureKey('profile', 'user') });
   void queryClient.invalidateQueries({ queryKey: featureKey('profile', 'posts') });
-  void queryClient.invalidateQueries({ queryKey: ['feed'] });
+  for (const feature of ['feed', 'posts', 'discover', 'social'] as const) {
+    void queryClient.invalidateQueries({ queryKey: featureKey(feature) });
+  }
 }
 
 /**

@@ -1,5 +1,7 @@
 import { type InfiniteData, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
+import { useCurrentUser } from '@/features/profile/api/profile';
 import { api, ApiError, errorMessage, featureKey, flattenPages, USE_MOCKS } from '@/lib/api';
 import { useAuthStore } from '@/lib/stores/auth';
 import { GUEST_PROFILE_KEY } from '@/lib/stores/local-profiles';
@@ -16,10 +18,15 @@ import { useFailedPost } from '../draft-store';
 
 const accountKey = () => useAuthStore.getState().user?.uid ?? GUEST_PROFILE_KEY;
 
-/** Posts written on this device by the signed-in account, newest first. */
+/**
+ * Posts written on this device by the signed-in account, newest first. They were saved with the
+ * profile as it was then, so your name and photo are filled in as they are now.
+ */
 export function useLocalPosts(): readonly Post[] {
   const account = useAuthStore((s) => s.user?.uid ?? GUEST_PROFILE_KEY);
-  return useLocalPostsStore((s) => s.byAccount[account]) ?? NO_POSTS;
+  const posts = useLocalPostsStore((s) => s.byAccount[account]) ?? NO_POSTS;
+  const me = useCurrentUser().data;
+  return useMemo(() => (me ? posts.map((p) => ({ ...p, author: me })) : posts), [posts, me]);
 }
 const NO_POSTS: readonly Post[] = [];
 
