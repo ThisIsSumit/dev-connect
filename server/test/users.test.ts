@@ -11,6 +11,8 @@ const svc = vi.hoisted(() => ({
   createProfile: vi.fn(),
   getUserById: vi.fn(),
   getUserByHandle: vi.fn(),
+  getUidByUserId: vi.fn(),
+  getUsersByUids: vi.fn(),
   updateProfile: vi.fn(),
   checkHandle: vi.fn(),
   suggestDevelopers: vi.fn(),
@@ -21,6 +23,8 @@ vi.mock('../src/services/users.service.js', () => ({
   createProfile: svc.createProfile,
   getUserById: svc.getUserById,
   getUserByHandle: svc.getUserByHandle,
+  getUidByUserId: svc.getUidByUserId,
+  getUsersByUids: svc.getUsersByUids,
   updateProfile: svc.updateProfile,
   checkHandle: svc.checkHandle,
   suggestDevelopers: svc.suggestDevelopers,
@@ -204,11 +208,48 @@ describe('GET /users/:handle', () => {
     expect(svc.getUserByHandle).toHaveBeenCalledWith('mara', alex.id);
   });
 
+  it('gives the uid, for chat, to signed-in viewers only', async () => {
+    svc.getUserByHandle.mockResolvedValue(user('mara'));
+    svc.getUidByUserId.mockResolvedValue('maraUid');
+    const signedIn = await request(app).get('/users/mara').set(auth('good'));
+    expect(signedIn.body).toEqual({ ...user('mara'), uid: 'maraUid' });
+    const signedOut = await request(app).get('/users/mara');
+    expect(signedOut.body).toEqual(user('mara'));
+  });
+
   it('404 USER_NOT_FOUND', async () => {
     svc.getUserByHandle.mockResolvedValue(null);
     const res = await request(app).get('/users/nobody');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('USER_NOT_FOUND');
+  });
+});
+
+describe('GET /users/by-uid', () => {
+  it('401 without a token', async () => {
+    const res = await request(app).get('/users/by-uid?uids=maraUid');
+    expect(res.status).toBe(401);
+  });
+
+  it('looks up each uid once', async () => {
+    svc.getUsersByUids.mockResolvedValue([{ ...user('mara'), uid: 'maraUid' }]);
+    const res = await request(app)
+      .get('/users/by-uid?uids=maraUid,gone,,maraUid')
+      .set(auth('good'));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ ...user('mara'), uid: 'maraUid' }]);
+    expect(svc.getUsersByUids).toHaveBeenCalledWith(['maraUid', 'gone'], alex.id);
+  });
+
+  it.each([
+    '',
+    '?uids=',
+    '?uids=,',
+    `?uids=${Array.from({ length: 51 }, (_, i) => `u${i}`).join()}`,
+  ])('400 for %j', async (query) => {
+    const res = await request(app).get(`/users/by-uid${query}`).set(auth('good'));
+    expect(res.status).toBe(400);
+    expect(svc.getUsersByUids).not.toHaveBeenCalled();
   });
 });
 

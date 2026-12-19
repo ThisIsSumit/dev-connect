@@ -128,6 +128,31 @@ export async function getUsersByIds(
   return new Map(rows.map((row) => [row.id, toPublicUser(row)]));
 }
 
+/** A profile with its Firebase uid, which is how Firestore knows people in chat. */
+export type ChatUser = PublicUser & { uid: string };
+
+/** The people behind these Firebase uids. Unknown ones (deleted accounts) are left out. */
+export async function getUsersByUids(
+  uids: readonly string[],
+  viewerId: string,
+): Promise<ChatUser[]> {
+  const rows = await db
+    .select({ ...userColumns(viewerId), uid: users.firebaseUid })
+    .from(users)
+    .where(inArray(users.firebaseUid, [...uids]));
+  return rows.map(({ uid, ...row }) => ({ ...toPublicUser(row), uid }));
+}
+
+/** Someone's Firebase uid, to start a chat with them. */
+export async function getUidByUserId(id: string): Promise<string | null> {
+  const [row] = await db
+    .select({ uid: users.firebaseUid })
+    .from(users)
+    .where(eq(users.id, id))
+    .limit(1);
+  return row?.uid ?? null;
+}
+
 /** `handle` is matched lowercase, as handles are stored. */
 export function getUserByHandle(handle: string, viewerId?: string): Promise<PublicUser | null> {
   return findUser(eq(users.handle, handle.toLowerCase()), viewerId);

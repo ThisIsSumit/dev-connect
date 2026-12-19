@@ -72,10 +72,10 @@ async function seed(tx: Tx) {
     .insert(users)
     .values(
       mockUsers.map((u) => ({
+        // Letters and digits only, like real uids: chat ids are two uids joined with "_".
         firebaseUid:
-          u.id === currentUser.id
-            ? (env.SEED_FIREBASE_UID ?? `seed-${u.handle}`)
-            : `seed-${u.handle}`,
+          (u.id === currentUser.id ? env.SEED_FIREBASE_UID : undefined) ??
+          `seed${u.handle.replace(/[^A-Za-z0-9]/g, '')}`,
         handle: u.handle.toLowerCase(),
         name: u.name,
         headline: u.headline,

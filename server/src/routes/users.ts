@@ -25,8 +25,10 @@ import {
 import {
   createProfile,
   deleteProfile,
+  getUidByUserId,
   getUserByHandle,
   getUserById,
+  getUsersByUids,
   type PublicUser,
   updateProfile,
 } from '../services/users.service.js';
@@ -91,6 +93,17 @@ const updateProfileSchema = {
 };
 
 const handleParams = { params: z.object({ handle: handleLookupSchema }) };
+
+/** Chat asks for everyone in the inbox at once. */
+export const MAX_UIDS = 50;
+const byUidSchema = {
+  query: z.object({
+    uids: z
+      .string()
+      .transform((s) => [...new Set(s.split(',').filter(Boolean))])
+      .pipe(z.array(z.string().max(128)).min(1).max(MAX_UIDS)),
+  }),
+};
 
 export const POSTS_PAGE_SIZE = 20;
 const postsSchema = {
@@ -192,10 +205,26 @@ usersRouter.patch('/me/settings', requireAuth(), validate(settingsSchema), async
   res.set('Cache-Control', 'no-store').json(settings);
 });
 
-/** Public. `isFollowing` is set when the request is signed in. 404 USER_NOT_FOUND. */
+/**
+ * The people behind Firebase uids, for chat: `?uids=a,b` (50 at most) → `(User & { uid })[]`, in no
+ * particular order. Uids without a profile are left out. `by-uid` can't be a handle: no `-` in those.
+ */
+usersRouter.get('/by-uid', requireAuth(), validate(byUidSchema), async (req, res) => {
+  const { query } = validated(res, byUidSchema);
+  const people = await getUsersByUids(query.uids, currentProfile(req).id);
+  res.set('Cache-Control', 'no-store').json(people);
+});
+
+/**
+ * Public. 404 USER_NOT_FOUND. Signed-in viewers also get `isFollowing` and the person's `uid`,
+ * which the app needs to open a chat with them.
+ */
 usersRouter.get('/:handle', optionalAuth, validate(handleParams), async (req, res) => {
   const { params } = validated(res, handleParams);
-  res.json(await findUser(params.handle, req.user?.profile?.id));
+  const viewerId = req.user?.profile?.id;
+  const user = await findUser(params.handle, viewerId);
+  const uid = viewerId ? await getUidByUserId(user.id) : null;
+  res.json(uid ? { ...user, uid } : user);
 });
 
 /** Their posts, newest first: `{ items, nextCursor }`. 400 INVALID_CURSOR. */
