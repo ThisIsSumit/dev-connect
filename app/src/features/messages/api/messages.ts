@@ -1,6 +1,4 @@
-import { useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { useEffect, useRef } from 'react';
 
 import { USE_MOCKS } from '@/lib/api';
 import { conversationId } from '@/lib/chat';
@@ -27,6 +25,7 @@ import { useReportOpenChat } from './push';
 import { findRepoLink } from './repo-link';
 import { createTypingReporter } from './typing';
 import type { Chat, Presence, Sender, TypingReporter } from './types';
+import { useIsVisible } from './visible';
 
 // Messages come from Firestore, with listeners instead of API queries. The flag is fixed for as
 // long as the app runs, so a hook picked by it is always the same one.
@@ -117,19 +116,6 @@ export function useTypingReporter({ id, myId, started }: Chat): TypingReporter {
     changed: (text) => reporter.current?.changed(text),
     sent: () => reporter.current?.sent(),
   };
-}
-
-/** Whether the app is in the foreground with this screen in front. */
-function useIsVisible(): boolean {
-  const focused = useIsFocused();
-  const [active, setActive] = useState(() => AppState.currentState !== 'background');
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) =>
-      setActive(state === 'active'),
-    );
-    return () => subscription.remove();
-  }, []);
-  return focused && active;
 }
 
 const useMarkReadWhile = mocked ? useMockMarkRead : useLiveMarkRead;

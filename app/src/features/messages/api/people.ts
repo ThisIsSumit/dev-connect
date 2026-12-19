@@ -1,11 +1,16 @@
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 
 import { api, featureKey } from '@/lib/api';
 import type { User } from '@/lib/types';
 
 import { placeholderUser } from './convert';
+import { useIsVisible } from './visible';
 
-const STALE_MS = 5 * 60_000;
+/** Long enough not to ask twice when a chat opens from the inbox. */
+const STALE_MS = 5_000;
+/** How soon a new photo or name shows while the screen stays open. */
+const REFRESH_MS = 30_000;
 /** The API's limit for one request. */
 const MAX_UIDS = 50;
 
@@ -44,13 +49,35 @@ export type People = {
   retry: () => void;
 };
 
-/** The profiles behind Firebase uids, cached one by one. */
+const personKey = (uid: string) => featureKey('messages', 'person', uid);
+
+/**
+ * The profiles behind Firebase uids, cached one by one. They're loaded again when the screen comes
+ * back into view and every 30 seconds while it stays there: the inbox and an open chat stay
+ * mounted, so they would keep showing someone's old photo.
+ */
 export function usePeople(uids: readonly string[]): People {
+  const queryClient = useQueryClient();
+  const visible = useIsVisible();
+  const ids = uids.join(',');
+
+  useEffect(() => {
+    if (!visible || !ids) return;
+    for (const uid of ids.split(',')) {
+      void queryClient.refetchQueries(
+        { queryKey: personKey(uid), exact: true, stale: true },
+        // Not again for someone who is loading already.
+        { cancelRefetch: false },
+      );
+    }
+  }, [visible, ids, queryClient]);
+
   return useQueries({
     queries: uids.map((uid) => ({
-      queryKey: featureKey('messages', 'person', uid),
+      queryKey: personKey(uid),
       queryFn: () => loadPerson(uid),
       staleTime: STALE_MS,
+      refetchInterval: visible ? REFRESH_MS : false,
     })),
     combine: (results) => {
       const byUid = new Map<string, User>();
