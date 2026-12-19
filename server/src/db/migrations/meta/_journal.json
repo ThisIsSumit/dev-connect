@@ -85,6 +85,13 @@
       "when": 1797664273778,
       "tag": "0011_push_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797672259416,
+      "tag": "0012_github_id",
+      "breakpoints": true
     }
   ]
 }

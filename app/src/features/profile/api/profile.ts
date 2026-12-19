@@ -181,8 +181,9 @@ function deviceTimeZone(): string {
 }
 
 /**
- * The contribution graph: posts, comments and likes per day over the last 140 days (20 weeks ×
- * 7 days, oldest first, which is the graph's column-major order), as levels 0–4, and the total.
+ * The contribution graph: 20 weeks × 7 days, oldest first (the graph's column-major order), as
+ * levels 0–4, and the total. It's their GitHub graph if they sign in with GitHub, and otherwise
+ * their posts, comments and likes here.
  */
 export function useContributions(user: User) {
   const tz = deviceTimeZone();

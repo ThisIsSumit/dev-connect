@@ -7,7 +7,7 @@ import { handleLookupSchema, handleSchema } from '../lib/handles.js';
 import { currentProfile, currentUser, optionalAuth, requireAuth } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rate-limit.js';
 import { validate, validated } from '../middleware/validate.js';
-import { getActivity } from '../services/activity.service.js';
+import { getContributions } from '../services/activity.service.js';
 import {
   FOLLOW_LISTS,
   FOLLOWS_PAGE_SIZE,
@@ -300,11 +300,12 @@ usersRouter.get('/:handle/repos', validate(handleParams), async (_req, res) => {
 });
 
 /**
- * The contribution graph: posts, comments and likes per day for the last 140 days, oldest
- * first, counted in `tz`, with each day's level (0-4).
+ * The contribution graph: 140 days, oldest first, with each day's level (0-4). From GitHub for
+ * people who sign in with it (502 GITHUB_UNAVAILABLE); otherwise their posts, comments and likes
+ * here, counted in `tz`.
  */
 usersRouter.get('/:handle/activity', validate(activitySchema), async (_req, res) => {
   const { params, query } = validated(res, activitySchema);
   const user = await findUser(params.handle);
-  res.set('Cache-Control', 'private, max-age=60').json(await getActivity(user.id, query.tz));
+  res.set('Cache-Control', 'private, max-age=60').json(await getContributions(user.id, query.tz));
 });

@@ -9,19 +9,31 @@ import {
   lastDays,
   localDay,
 } from '../lib/activity.js';
+import { getGitHubContributions } from './github-contributions.service.js';
+import { getGitHubId } from './users.service.js';
 
+/** 20 weeks of something, for the contribution graph. */
 export interface Activity {
-  /** First and last day, `YYYY-MM-DD` in the requested time zone. `to` is today. */
+  /** First and last day, `YYYY-MM-DD`. `to` is today. */
   from: string;
   to: string;
-  /** One per day, oldest first: posts + comments + likes. */
+  /** 140, one per day, oldest first. */
   counts: number[];
   levels: ActivityLevel[];
   total: number;
 }
 
 /**
- * What a user did each day for the last 140 days (today included), counted in `timeZone`:
+ * The contribution graph. People who sign in with GitHub have the one from their GitHub profile;
+ * for everyone else it's what they did here.
+ */
+export async function getContributions(userId: string, timeZone: string): Promise<Activity> {
+  const githubId = await getGitHubId(userId);
+  return (githubId && (await getGitHubContributions(githubId))) || getActivity(userId, timeZone);
+}
+
+/**
+ * What a user did on DevConnect each day for the last 140 days (today included), counted in `timeZone`:
  * posts written, comments written and posts liked.
  *
  * Postgres counts events per 15-minute slot (UTC) and Node puts each slot on its local day. Every

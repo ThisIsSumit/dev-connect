@@ -46,8 +46,9 @@ export const envSchema = z
     GITHUB_CLIENT_ID: optionalString,
     GITHUB_CLIENT_SECRET: optionalString,
     /**
-     * Optional token for GitHub's REST API (repo cards on posts). Without one GitHub allows 60
-     * lookups an hour per server IP; with any personal access token (no scopes needed), 5,000.
+     * Optional token for GitHub's API; any personal access token, no scopes needed. Without one
+     * profiles can't show GitHub contributions, and GitHub allows 60 repo lookups an hour per
+     * server IP instead of 5,000.
      */
     GITHUB_API_TOKEN: optionalString,
     /**

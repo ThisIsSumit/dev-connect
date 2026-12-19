@@ -12,16 +12,32 @@ import { removeProfileImages } from './profile-images.service.js';
 export interface AuthProfile {
   id: string;
   handle: string;
+  /** Null when they don't sign in with GitHub. */
+  githubId: string | null;
 }
 
 /** The DevConnect profile linked to a Firebase account, or null before they've created one. */
 export async function findProfileByFirebaseUid(firebaseUid: string): Promise<AuthProfile | null> {
   const [row] = await db
-    .select({ id: users.id, handle: users.handle })
+    .select({ id: users.id, handle: users.handle, githubId: users.githubId })
     .from(users)
     .where(eq(users.firebaseUid, firebaseUid))
     .limit(1);
   return row ?? null;
+}
+
+/** Remembers which GitHub account someone signs in with, for their contribution graph. */
+export async function setGitHubId(userId: string, githubId: string | null): Promise<void> {
+  await db.update(users).set({ githubId }).where(eq(users.id, userId));
+}
+
+export async function getGitHubId(userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ githubId: users.githubId })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row?.githubId ?? null;
 }
 
 /** A profile as the app's `User` type (app/src/lib/types.ts). Optional fields are left out when empty. */

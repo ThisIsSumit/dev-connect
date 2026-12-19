@@ -7,12 +7,13 @@ import { AppError } from '../src/lib/errors.js';
 import { currentProfile, optionalAuth, requireAuth } from '../src/middleware/auth.js';
 import { errorHandler } from '../src/middleware/error-handler.js';
 
-const { verifyIdToken, findProfileByFirebaseUid } = vi.hoisted(() => ({
+const { verifyIdToken, findProfileByFirebaseUid, setGitHubId } = vi.hoisted(() => ({
   verifyIdToken: vi.fn(),
   findProfileByFirebaseUid: vi.fn(),
+  setGitHubId: vi.fn(),
 }));
 vi.mock('../src/lib/firebase.js', () => ({ verifyIdToken }));
-vi.mock('../src/services/users.service.js', () => ({ findProfileByFirebaseUid }));
+vi.mock('../src/services/users.service.js', () => ({ findProfileByFirebaseUid, setGitHubId }));
 
 const alex = { id: '7a1c0f0e-0000-4000-8000-000000000001', handle: 'alexchen' };
 const firebaseError = (code: string) => Object.assign(new Error(code), { code });
@@ -20,6 +21,7 @@ const firebaseError = (code: string) => Object.assign(new Error(code), { code })
 beforeEach(() => {
   verifyIdToken.mockReset();
   findProfileByFirebaseUid.mockReset();
+  setGitHubId.mockReset();
   verifyIdToken.mockImplementation(async (token: string) => {
     if (token === 'good') return { uid: 'fb-alex', email: 'alex@example.com' };
     if (token === 'expired') throw firebaseError('auth/id-token-expired');
@@ -61,6 +63,26 @@ describe('GET /me (requireAuth, profile optional)', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ uid: 'fb-alex', email: 'alex@example.com', profile: alex });
     expect(findProfileByFirebaseUid).toHaveBeenCalledWith('fb-alex');
+  });
+
+  it('remembers the GitHub account in the token, once', async () => {
+    const token = (ids?: unknown) => ({
+      uid: 'fb-alex',
+      firebase: { identities: ids ? { 'github.com': ids } : {} },
+    });
+    const get = () => request(app).get('/me').set('Authorization', 'Bearer good');
+    verifyIdToken.mockResolvedValue(token(['583231']));
+    await get();
+    expect(setGitHubId.mock.calls).toEqual([[alex.id, '583231']]);
+
+    findProfileByFirebaseUid.mockResolvedValue({ ...alex, githubId: '583231' });
+    await get();
+    expect(setGitHubId).toHaveBeenCalledOnce();
+
+    // Not linked any more.
+    verifyIdToken.mockResolvedValue(token());
+    await get();
+    expect(setGitHubId).toHaveBeenLastCalledWith(alex.id, null);
   });
 
   it('allows a signed-in user with no profile yet', async () => {

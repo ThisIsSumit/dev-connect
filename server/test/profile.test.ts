@@ -11,7 +11,7 @@ const svc = vi.hoisted(() => ({
   deleteProfile: vi.fn(),
   listPostsByAuthor: vi.fn(),
   listProjects: vi.fn(),
-  getActivity: vi.fn(),
+  getContributions: vi.fn(),
   getNotificationSettings: vi.fn(),
   updateNotificationSettings: vi.fn(),
 }));
@@ -23,7 +23,7 @@ vi.mock('../src/services/users.service.js', () => ({
 }));
 vi.mock('../src/services/posts.service.js', () => ({ listPostsByAuthor: svc.listPostsByAuthor }));
 vi.mock('../src/services/projects.service.js', () => ({ listProjects: svc.listProjects }));
-vi.mock('../src/services/activity.service.js', () => ({ getActivity: svc.getActivity }));
+vi.mock('../src/services/activity.service.js', () => ({ getContributions: svc.getContributions }));
 vi.mock('../src/services/settings.service.js', () => ({
   NOTIFICATION_KINDS: ['likes', 'comments', 'mentions', 'reposts', 'follows', 'jobs', 'messages'],
   MUTED_CHATS_MAX: 500,
@@ -109,16 +109,16 @@ describe('GET /users/:handle/repos', () => {
 
 describe('GET /users/:handle/activity', () => {
   it('counts days in UTC by default', async () => {
-    svc.getActivity.mockResolvedValue({ total: 0 });
+    svc.getContributions.mockResolvedValue({ total: 0 });
     const res = await request(app).get('/users/mara/activity');
     expect(res.status).toBe(200);
-    expect(svc.getActivity).toHaveBeenCalledWith(mara.id, 'UTC');
+    expect(svc.getContributions).toHaveBeenCalledWith(mara.id, 'UTC');
   });
 
   it('takes an IANA time zone and refuses anything else', async () => {
-    svc.getActivity.mockResolvedValue({ total: 0 });
+    svc.getContributions.mockResolvedValue({ total: 0 });
     await request(app).get('/users/mara/activity?tz=Asia%2FKolkata');
-    expect(svc.getActivity).toHaveBeenCalledWith(mara.id, 'Asia/Kolkata');
+    expect(svc.getContributions).toHaveBeenCalledWith(mara.id, 'Asia/Kolkata');
     const res = await request(app).get('/users/mara/activity?tz=Mars%2FOlympus');
     expect(res.status).toBe(400);
   });

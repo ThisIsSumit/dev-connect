@@ -1,8 +1,13 @@
 import type { Request, RequestHandler } from 'express';
+import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import { AppError, unauthorized } from '../lib/errors.js';
 import { verifyIdToken } from '../lib/firebase.js';
-import { type AuthProfile, findProfileByFirebaseUid } from '../services/users.service.js';
+import {
+  type AuthProfile,
+  findProfileByFirebaseUid,
+  setGitHubId,
+} from '../services/users.service.js';
 
 /** Who made the request. Set on `req.user` by `requireAuth` and `optionalAuth`. */
 export interface AuthUser {
@@ -35,6 +40,14 @@ function firebaseErrorCode(err: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/** The GitHub account linked to theirs. From the verified token, so nobody can claim another's. */
+function githubIdOf(token: DecodedIdToken): string | null {
+  const identities = token.firebase?.identities as Record<string, unknown> | undefined;
+  const ids = identities?.['github.com'];
+  const id: unknown = Array.isArray(ids) ? ids[0] : undefined;
+  return typeof id === 'string' && /^\d+$/.test(id) ? id : null;
+}
+
 /** Firebase couldn't be reached (Google's key endpoint, or the emulator): retryable, not the client's fault. */
 const UNAVAILABLE_CODES = new Set(['app/network-error', 'app/network-timeout']);
 
@@ -59,11 +72,11 @@ async function authenticate(token: string): Promise<AuthUser> {
     // Anything else is a bug or misconfiguration: 500, logged in full by the error handler.
     throw err;
   }
-  return {
-    uid: decoded.uid,
-    email: decoded.email ?? null,
-    profile: await findProfileByFirebaseUid(decoded.uid),
-  };
+  const profile = await findProfileByFirebaseUid(decoded.uid);
+  // Here, so people who signed up before this was kept don't have to sign in again.
+  const githubId = githubIdOf(decoded);
+  if (profile && (profile.githubId ?? null) !== githubId) await setGitHubId(profile.id, githubId);
+  return { uid: decoded.uid, email: decoded.email ?? null, profile };
 }
 
 /**

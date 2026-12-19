@@ -1,6 +1,6 @@
 import type { Repo } from '../db/schema/posts.js';
-import { env } from '../lib/env.js';
 import { AppError, notFound } from '../lib/errors.js';
+import { githubHeaders } from '../lib/github.js';
 import { logger } from '../lib/logger.js';
 import { redis } from '../lib/redis.js';
 
@@ -66,12 +66,7 @@ export async function fetchGitHubRepo(owner: string, name: string): Promise<Repo
   let response: Response;
   try {
     response = await fetch(`${API_URL}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'DevConnect-API',
-        ...(env.GITHUB_API_TOKEN ? { Authorization: `Bearer ${env.GITHUB_API_TOKEN}` } : {}),
-      },
+      headers: githubHeaders(),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {

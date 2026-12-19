@@ -11,6 +11,8 @@ export const users = pgTable(
   {
     id: uuid().primaryKey().defaultRandom(),
     firebaseUid: text().notNull().unique('users_firebase_uid_unique'),
+    /** Their GitHub account's number, from the sign-in (middleware/auth.ts). It survives renames. */
+    githubId: text(),
     /** Lowercase, without the leading @. */
     handle: text().notNull().unique('users_handle_unique'),
     name: text().notNull(),
