@@ -60,6 +60,18 @@ const theme: PrismTheme = {
     },
     { types: ['number', 'boolean', 'constant'], style: { color: syntaxColors.number } },
     { types: ['punctuation', 'operator'], style: { color: syntaxColors.punctuation } },
+    // JSX: component names stand out and their props don't (design/chat.png).
+    { types: ['tag'], languages: ['tsx', 'jsx'], style: { color: syntaxColors.function } },
+    {
+      types: ['attr-name', 'script', 'punctuation'],
+      languages: ['tsx', 'jsx'],
+      style: { color: syntaxColors.plain },
+    },
+    {
+      types: ['number', 'boolean'],
+      languages: ['tsx', 'jsx'],
+      style: { color: syntaxColors.number },
+    },
   ],
 };
 
