@@ -1,0 +1,14 @@
+{
+  "extends": "../server/tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "verbatimModuleSyntax": false,
+    "paths": {
+      // The app's chat code, checked against this folder's Firebase version.
+      "@/*": ["../app/src/*"],
+      "firebase/firestore": ["./node_modules/firebase/firestore"]
+    }
+  },
+  "include": ["test", "vitest.config.ts", "eslint.config.js"]
+}

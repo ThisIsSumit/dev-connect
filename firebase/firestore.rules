@@ -1,0 +1,208 @@
+rules_version = '2';
+
+// Firestore holds chat, and who's online. Anything not allowed here is denied.
+// The shapes are in app/src/lib/chat/model.ts and the writes in app/src/lib/chat/writes.ts;
+// `npm test` in this folder runs those against these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // conversationId: both members' uids, sorted and joined with "_" (uids are letters and digits).
+    match /conversations/{conversationId} {
+      // Checked on the id, so it also works before the conversation exists and costs no extra read.
+      function isMember() {
+        return request.auth != null && request.auth.uid in conversationId.split('_');
+      }
+
+      function me() {
+        return request.auth.uid;
+      }
+
+      function other(members) {
+        return members[0] == me() ? members[1] : members[0];
+      }
+
+      function messagePath(messageId) {
+        return /databases/$(database)/documents/conversations/$(conversationId)/messages/$(messageId);
+      }
+
+      // Exactly the two people in the id, in order: one conversation a pair, none with yourself.
+      function validMembers(members) {
+        return members.size() == 2
+          // No "_" inside a uid: in "a_b_c", a user "b" would pass isMember().
+          && members[0].matches('^[A-Za-z0-9]{1,128}$')
+          && members[1].matches('^[A-Za-z0-9]{1,128}$')
+          && members[0] < members[1]
+          && conversationId == members[0] + '_' + members[1];
+      }
+
+      // The preview says what the message itself says, once this write is done.
+      function previews(last) {
+        let message = getAfter(messagePath(last.id)).data;
+        return last.keys().hasOnly(['id', 'senderId', 'type', 'text'])
+          && last.senderId == message.senderId
+          && last.type == message.type
+          && last.text == message.get('text', '');
+      }
+
+      // My typing flag can be set to now or taken away. Theirs stays as it was.
+      function typingOk(before, after) {
+        let them = other(after.members);
+        let old = before.get('typing', {});
+        let new = after.get('typing', {});
+        return new.keys().hasOnly(after.members)
+          && new.get(them, null) == old.get(them, null)
+          && (!(me() in new) || new[me()] == request.time);
+      }
+
+      function types(before, after) {
+        return after.diff(before).affectedKeys().hasOnly(['typing'])
+          && typingOk(before, after);
+      }
+
+      // Adds one message: created in this same write (so its own rules check the sender), and
+      // unread for the other member only.
+      function sends(before, after) {
+        let them = other(after.members);
+        let message = getAfter(messagePath(after.lastMessage.id)).data;
+        return message.createdAt == request.time
+          && previews(after.lastMessage)
+          && after.updatedAt == request.time
+          && after.unread.keys().hasOnly(after.members)
+          && after.unread[me()] == 0
+          && after.unread[them] == before.unread.get(them, 0) + 1
+          && readsNow(before, after)
+          && typingOk(before, after);
+      }
+
+      // My read time becomes now. Theirs stays as it was.
+      function readsNow(before, after) {
+        let them = other(after.members);
+        return after.readAt.keys().hasOnly(after.members)
+          && after.readAt[me()] == request.time
+          && after.readAt.get(them, null) == before.readAt.get(them, null);
+      }
+
+      // Opens the chat: clears my unread count, not theirs.
+      function reads(before, after) {
+        let them = other(after.members);
+        return after.diff(before).affectedKeys().hasOnly(['unread', 'readAt'])
+          && after.unread.keys().hasOnly(after.members)
+          && after.unread[me()] == 0
+          && after.unread[them] == before.unread[them]
+          && readsNow(before, after);
+      }
+
+      // Keeps the preview right when its message is edited, which only the sender can do.
+      function refreshesPreview(before, after) {
+        return after.diff(before).affectedKeys().hasOnly(['lastMessage'])
+          && after.lastMessage.id == before.lastMessage.id
+          && previews(after.lastMessage);
+      }
+
+      allow get: if isMember();
+      // The inbox query has to ask for your own: where('members', 'array-contains', uid).
+      allow list: if request.auth != null && request.auth.uid in resource.data.members;
+
+      function validFields(data) {
+        return data.keys().hasOnly(
+          ['members', 'lastMessage', 'updatedAt', 'unread', 'readAt', 'typing']);
+      }
+
+      allow create: if isMember()
+        && validFields(request.resource.data)
+        && validMembers(request.resource.data.members)
+        && sends({'unread': {}, 'readAt': {}}, request.resource.data);
+
+      allow update: if isMember()
+        && validFields(request.resource.data)
+        && request.resource.data.members == resource.data.members
+        && (sends(resource.data, request.resource.data)
+          || reads(resource.data, request.resource.data)
+          || types(resource.data, request.resource.data)
+          || refreshesPreview(resource.data, request.resource.data));
+
+      match /messages/{messageId} {
+        function conversationAfter() {
+          return getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data;
+        }
+
+        function optionalString(data, field, max) {
+          return !(field in data)
+            || (data[field] is string && data[field].size() > 0 && data[field].size() <= max);
+        }
+
+        function validRepo(repo) {
+          return repo is map
+            && repo.keys().hasAll(['owner', 'name', 'stars'])
+            && repo.keys().hasOnly(['owner', 'name', 'stars', 'description', 'language', 'license'])
+            && optionalString(repo, 'owner', 100)
+            && optionalString(repo, 'name', 100)
+            && repo.stars is int && repo.stars >= 0
+            && optionalString(repo, 'description', 1000)
+            && optionalString(repo, 'language', 100)
+            && optionalString(repo, 'license', 100);
+        }
+
+        // Each type has its own fields and no others. Limits: CHAT_LIMITS in model.ts.
+        function validContent(data) {
+          return optionalString(data, 'text', 2000)
+            && (
+              (data.type == 'text'
+                && data.keys().hasOnly(['senderId', 'createdAt', 'type', 'text'])
+                && data.text.trim().size() > 0)
+              || (data.type == 'code'
+                && data.keys().hasOnly(['senderId', 'createdAt', 'type', 'text', 'code', 'lang', 'filename'])
+                && data.code.trim().size() > 0 && data.code.size() <= 5000
+                && data.lang is string && data.lang.size() > 0 && data.lang.size() <= 30
+                && optionalString(data, 'filename', 80))
+              || (data.type == 'repo'
+                && data.keys().hasOnly(['senderId', 'createdAt', 'type', 'text', 'repo'])
+                && validRepo(data.repo))
+              || (data.type == 'image'
+                && data.keys().hasOnly(['senderId', 'createdAt', 'type', 'text', 'imageUrl', 'aspectRatio'])
+                && (!('aspectRatio' in data)
+                  || (data.aspectRatio is number && data.aspectRatio >= 0.2 && data.aspectRatio <= 5))
+                && data.imageUrl.size() <= 2048
+                && data.imageUrl.matches('^https://res[.]cloudinary[.]com/[^\\s?#]+$'))
+            );
+        }
+
+        allow read: if isMember();
+
+        // Only together with the conversation, whose rules check the preview and unread count.
+        allow create: if isMember()
+          && request.resource.data.senderId == me()
+          && request.resource.data.createdAt == request.time
+          && validContent(request.resource.data)
+          && conversationAfter().lastMessage.id == messageId;
+
+        // Only the sender, and only what it says. Editing the last message updates the preview too.
+        allow update: if isMember()
+          && resource.data.senderId == me()
+          && request.resource.data.senderId == resource.data.senderId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.type == resource.data.type
+          && validContent(request.resource.data)
+          && (conversationAfter().lastMessage.id != messageId
+            || conversationAfter().lastMessage.text == request.resource.data.get('text', ''));
+      }
+    }
+
+    // Whether someone has the app open. Looked up by uid; nobody can list who's online.
+    match /status/{uid} {
+      allow get: if request.auth != null;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['online', 'lastSeen'])
+        && request.resource.data.online is bool
+        && request.resource.data.lastSeen == request.time;
+    }
+
+    // Muted chats. Private, so the other person can't see they were muted.
+    match /chatSettings/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['muted'])
+        && request.resource.data.muted is list
+        && request.resource.data.muted.size() <= 500;
+    }
+  }
+}
