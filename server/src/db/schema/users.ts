@@ -22,6 +22,9 @@ export const users = pgTable(
     skills: textArray(),
     openToWork: boolean().notNull().default(false),
     avatarColor: text({ enum: AVATAR_COLORS }),
+    /** Their photo and profile cover on Cloudinary. Null: initials, and the dotted cover. */
+    avatarUrl: text(),
+    coverUrl: text(),
     /**
      * How many people follow them, and how many they follow. Kept in step with `follows`, in the
      * same transaction, by a trigger (migration 0007_follow_counts_trigger), never written by the

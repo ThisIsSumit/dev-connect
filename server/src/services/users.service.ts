@@ -6,6 +6,7 @@ import { follows, posts, users } from '../db/schema/index.js';
 import { AppError, conflict } from '../lib/errors.js';
 import { isReservedHandle } from '../lib/handles.js';
 import { postgresError } from '../lib/postgres-error.js';
+import { removeProfileImages } from './profile-images.service.js';
 
 export interface AuthProfile {
   id: string;
@@ -31,6 +32,8 @@ export interface PublicUser {
   bio?: string;
   location?: string;
   website?: string;
+  avatarUrl?: string;
+  coverUrl?: string;
   openToWork: boolean;
   skills: string[];
   stats: { followers: number; following: number; posts: number };
@@ -59,6 +62,8 @@ function userColumns(viewerId?: string) {
     bio: users.bio,
     location: users.location,
     website: users.website,
+    avatarUrl: users.avatarUrl,
+    coverUrl: users.coverUrl,
     openToWork: users.openToWork,
     skills: users.skills,
     createdAt: users.createdAt,
@@ -79,6 +84,8 @@ type UserRowWithStats = {
   bio: string | null;
   location: string | null;
   website: string | null;
+  avatarUrl: string | null;
+  coverUrl: string | null;
   openToWork: boolean;
   skills: string[];
   createdAt: Date;
@@ -97,6 +104,8 @@ export function toPublicUser(row: UserRowWithStats): PublicUser {
     ...(row.bio ? { bio: row.bio } : {}),
     ...(row.location ? { location: row.location } : {}),
     ...(row.website ? { website: row.website } : {}),
+    ...(row.avatarUrl ? { avatarUrl: row.avatarUrl } : {}),
+    ...(row.coverUrl ? { coverUrl: row.coverUrl } : {}),
     openToWork: row.openToWork,
     skills: row.skills,
     stats: { followers: row.followers, following: row.following, posts: row.posts },
@@ -255,11 +264,16 @@ export type ProfileChanges = Partial<{
   bio: string | null;
   location: string | null;
   website: string | null;
+  avatarUrl: string | null;
+  coverUrl: string | null;
   skills: string[];
   openToWork: boolean;
 }>;
 
-/** Updates the given fields only. 409 HANDLE_TAKEN / HANDLE_RESERVED for a new handle. */
+/**
+ * Updates the given fields only. 409 HANDLE_TAKEN / HANDLE_RESERVED for a new handle. The caller
+ * has checked that image URLs are the user's own uploads; images they replace are deleted.
+ */
 export async function updateProfile(
   profile: AuthProfile,
   changes: ProfileChanges,
@@ -267,7 +281,22 @@ export async function updateProfile(
   if (changes.handle !== undefined && changes.handle !== profile.handle) {
     if (isReservedHandle(changes.handle)) throw handleReserved();
   }
-  await db.update(users).set(changes).where(eq(users.id, profile.id)).catch(rethrowUniqueViolation);
+  const replaced = await db
+    .transaction(async (tx) => {
+      // Locked, so of two changes at once the second sees (and cleans up) the first one's image.
+      const [before] = await tx
+        .select({ avatarUrl: users.avatarUrl, coverUrl: users.coverUrl })
+        .from(users)
+        .where(eq(users.id, profile.id))
+        .for('update');
+      await tx.update(users).set(changes).where(eq(users.id, profile.id));
+      return (['avatarUrl', 'coverUrl'] as const).map((key) =>
+        changes[key] !== undefined && changes[key] !== before?.[key] ? before?.[key] : null,
+      );
+    })
+    .catch(rethrowUniqueViolation);
+  // Not awaited: the change is saved, whatever Cloudinary says.
+  void removeProfileImages(replaced);
 
   const user = await getUserById(profile.id, profile.id);
   if (!user) throw new AppError(404, 'USER_NOT_FOUND', 'Your profile no longer exists');
@@ -313,8 +342,13 @@ export async function suggestDevelopers(
 /**
  * Deletes the profile and, through the foreign keys, everything that hangs off it: posts and
  * their comments, likes, reposts and bookmarks, follows, projects, notifications and settings.
- * Jobs they shared stay, without the "shared by". The Firebase account is the app's to delete.
+ * Jobs they shared stay, without the "shared by". Their photo and cover are deleted from Cloudinary.
+ * The Firebase account is the app's to delete.
  */
 export async function deleteProfile(id: string): Promise<void> {
-  await db.delete(users).where(eq(users.id, id));
+  const [deleted] = await db
+    .delete(users)
+    .where(eq(users.id, id))
+    .returning({ avatarUrl: users.avatarUrl, coverUrl: users.coverUrl });
+  if (deleted) void removeProfileImages([deleted.avatarUrl, deleted.coverUrl]);
 }

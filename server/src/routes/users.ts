@@ -15,6 +15,7 @@ import {
   setFollow,
 } from '../services/follows.service.js';
 import { listPostsByAuthor } from '../services/posts.service.js';
+import { assertOwnProfileImage } from '../services/profile-images.service.js';
 import { listProjects } from '../services/projects.service.js';
 import {
   getNotificationSettings,
@@ -85,6 +86,9 @@ const updateProfileSchema = {
       bio: optionalText(280),
       location: optionalText(60),
       website: optionalText(200),
+      /** From POST /uploads/profile-images. Null removes the image. */
+      avatarUrl: z.string().min(1).max(500).nullable(),
+      coverUrl: z.string().min(1).max(500).nullable(),
       skills: skillsSchema,
       openToWork: z.boolean(),
     })
@@ -176,9 +180,15 @@ usersRouter.get('/me', requireAuth(), async (req, res) => {
   res.set('Cache-Control', 'no-store').json(profile);
 });
 
-/** Changes only the fields sent. 200 User; 409 HANDLE_TAKEN or HANDLE_RESERVED. */
+/**
+ * Changes only the fields sent. 200 User; 409 HANDLE_TAKEN or HANDLE_RESERVED; 400
+ * IMAGE_URL_INVALID for an image that isn't the user's own upload.
+ */
 usersRouter.patch('/me', requireAuth(), validate(updateProfileSchema), async (req, res) => {
   const { body } = validated(res, updateProfileSchema);
+  const { uid } = currentUser(req);
+  if (body.avatarUrl) assertOwnProfileImage('avatar', body.avatarUrl, uid);
+  if (body.coverUrl) assertOwnProfileImage('cover', body.coverUrl, uid);
   const profile = await updateProfile(currentProfile(req), body);
   res.set('Cache-Control', 'no-store').json(profile);
 });
